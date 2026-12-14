@@ -101,7 +101,7 @@ menu "Muse"
 
     config MUSE_LATEST_REPLY
         bool "Latest reply screen"
-        depends on MUSE_BOARD_WAVESHARE_S3_175C && SPIRAM && MUSE_HATCH
+        depends on (MUSE_BOARD_WAVESHARE_S3_175C || MUSE_BOARD_WAVESHARE_S3_LCD2) && SPIRAM && MUSE_HATCH
         default y
         help
             Swipe right from Main to reread the latest received answer.
@@ -316,6 +316,10 @@ menu "Muse"
             bool "Waveshare ESP32-S3-Touch-LCD-1.9 (170x320 SH8601, one button)"
             depends on IDF_TARGET_ESP32S3
 
+        config MUSE_BOARD_WAVESHARE_S3_LCD2
+            bool "Waveshare ESP32-S3-Touch-LCD-2-C (240x320 ST7789, touch, OV5640, QMI8658)"
+            depends on IDF_TARGET_ESP32S3
+
         config MUSE_BOARD_WAVESHARE_S3_LCD_35
             bool "Waveshare ESP32-S3-Touch-LCD-3.5 (ESP32-S3, 480x320 touch LCD, ES8311 speaker and mic)"
             depends on IDF_TARGET_ESP32S3
@@ -341,8 +345,8 @@ menu "Muse"
             (board_m5stack_stopwatch.c) and the StopWatch's controls.
 
     config MUSE_MOTION_GESTURES
-        bool "Lift to wake and face-down quiet (1.75C)"
-        depends on MUSE_BOARD_WAVESHARE_S3_175C
+        bool "Lift to wake and face-down quiet (QMI8658)"
+        depends on MUSE_BOARD_WAVESHARE_S3_175C || MUSE_BOARD_WAVESHARE_S3_LCD2
         default n
         help
             Adds opt-in motion controls to Settings > Auto-sleep. Both start
@@ -425,6 +429,7 @@ menu "Muse"
         default "deotaland_rorolee" if MUSE_BOARD_DEOTALAND_ROROLEE
         default "viewe_smartring_plus" if MUSE_BOARD_VIEWE_SMARTRING_PLUS
         default "waveshare_s3_lcd19" if MUSE_BOARD_WAVESHARE_S3_LCD19
+        default "waveshare_s3_lcd2" if MUSE_BOARD_WAVESHARE_S3_LCD2
         default "spotpear_esp32_ai_128" if MUSE_BOARD_SPOTPEAR_ESP32_AI_128
         default "waveshare_s3_lcd_35" if MUSE_BOARD_WAVESHARE_S3_LCD_35
         default "virtual_display" if MUSE_BOARD_VIRTUAL_DISPLAY
@@ -542,6 +547,16 @@ menu "Muse"
             module's flash fires when the sensor's auto exposure value is
             high. devices/sdkconfig.muse-esp-mosaico-camera turns it on with
             the sensors' settings.
+
+    config MUSE_S3_DVP_CAMERA
+        bool "ESP32-S3 DVP camera capture (OV5640/OV2640)"
+        depends on MUSE_BOARD_WAVESHARE_S3_LCD2 && SPIRAM
+        default n
+        help
+            Enable the camera.capture Home Link command on the board's 24-pin
+            DVP camera connector using the sensor's built-in hardware JPEG
+            output via esp32-camera. The sensor stays powered down via PWDN
+            except while a capture runs.
 
     config MUSE_CJK_FONT
         bool "Show Chinese, Japanese and Korean in captions"

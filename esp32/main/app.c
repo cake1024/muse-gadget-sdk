@@ -33,7 +33,7 @@
 #include "cJSON.h"
 
 #include "esp_heap_caps.h"
-#if CONFIG_MUSE_WATCHER_CAMERA || CONFIG_MUSE_P4_CSI_CAMERA || CONFIG_MUSE_MOSAICO_CAMERA
+#if CONFIG_MUSE_WATCHER_CAMERA || CONFIG_MUSE_P4_CSI_CAMERA || CONFIG_MUSE_MOSAICO_CAMERA || CONFIG_MUSE_S3_DVP_CAMERA
 #include "freertos/idf_additions.h"
 #endif
 #include "esp_random.h"
@@ -127,6 +127,9 @@
 #elif CONFIG_MUSE_MOSAICO_CAMERA
 #include "boards/mosaico_camera.h"
 #define camera_capture_base64 mosaico_camera_capture
+#elif CONFIG_MUSE_S3_DVP_CAMERA
+#include "boards/s3_dvp_camera.h"
+#define camera_capture_base64 s3_dvp_camera_capture
 #endif
 #include "setup_boot.h"
 #if CONFIG_MUSE_ENABLED
@@ -3562,7 +3565,7 @@ static void draw_url_done(const image_fetch_result_t *r, void *user) {
 }
 #endif
 
-#if CONFIG_MUSE_WATCHER_CAMERA || CONFIG_MUSE_P4_CSI_CAMERA || CONFIG_MUSE_MOSAICO_CAMERA
+#if CONFIG_MUSE_WATCHER_CAMERA || CONFIG_MUSE_P4_CSI_CAMERA || CONFIG_MUSE_MOSAICO_CAMERA || CONFIG_MUSE_S3_DVP_CAMERA
 typedef struct {
     noise_ctrl_session_generation_t session_generation;
     char request_id[64];
@@ -4233,7 +4236,7 @@ static cJSON *on_ws_command(
         return mg_face_command(params, request_id, session_generation);
     }
 #endif
-#if CONFIG_MUSE_WATCHER_CAMERA || CONFIG_MUSE_P4_CSI_CAMERA || CONFIG_MUSE_MOSAICO_CAMERA
+#if CONFIG_MUSE_WATCHER_CAMERA || CONFIG_MUSE_P4_CSI_CAMERA || CONFIG_MUSE_MOSAICO_CAMERA || CONFIG_MUSE_S3_DVP_CAMERA
     if (strcmp(command, "camera.capture") == 0) {
         if (!camera_output_ok()) {
             return command_error("proof_required", "camera output needs this connection's token proof");

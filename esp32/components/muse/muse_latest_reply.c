@@ -33,6 +33,7 @@ static lv_obj_t *s_tile, *s_scroll, *s_label, *s_new, *s_previous_label;
 static char *s_display, *s_previous_display;
 static bool s_transition;
 static bool s_visible;
+static int s_label_w = 308;
 static uint32_t s_revision;
 static uint32_t s_epoch;   /* the account the copy shown is from (muse_review_snapshot_t.epoch) */
 static muse_latest_reply_font_t s_font_for;
@@ -142,7 +143,7 @@ static void new_reply_cb(lv_event_t *event)
      * amount, so tapping doesn't jump the text under the reader's finger.
      * Scrolling to zero then brings the new answer into view naturally. */
     s_label = lv_label_create(s_scroll);
-    lv_obj_set_width(s_label, 308);
+    lv_obj_set_width(s_label, s_label_w);
     lv_label_set_long_mode(s_label, LV_LABEL_LONG_WRAP);
     lv_obj_set_style_text_font(s_label, s_font_for(s_display), 0);
     muse_theme_set_style_text_color(s_label, lv_color_hex(0xd8d2ff), 0);
@@ -176,16 +177,27 @@ void muse_latest_reply_build(lv_obj_t *tileview, muse_latest_reply_font_t font_f
     lv_obj_set_style_bg_opa(s_tile, LV_OPA_COVER, 0);
     lv_obj_set_scrollbar_mode(s_tile, LV_SCROLLBAR_MODE_OFF);
 
+    lv_display_t *disp = lv_obj_get_display(tileview);
+    int w = disp ? lv_display_get_horizontal_resolution(disp) : 466;
+    int h = disp ? lv_display_get_vertical_resolution(disp) : 466;
+    bool compact = w < 400 || h < 400;
+    int title_y = compact ? 14 : 55;
+    int scroll_w = compact ? (w - 16) : 320;
+    int scroll_y = compact ? 42 : 106;
+    int scroll_h = compact ? (h - 76) : 280;
+    s_label_w = scroll_w - 12;
+    int new_y = compact ? (h - 66) : 372;
+
     lv_obj_t *title = lv_label_create(s_tile);
     lv_label_set_text(title, muse_lang_menu("LATEST REPLY"));
     lv_obj_set_style_text_font(title, muse_lang_label_font(lv_label_get_text(title), &lv_font_unscii_16), 0);
     muse_theme_set_style_text_color(title, lv_color_hex(0x8b84a8), 0);
-    lv_obj_align(title, LV_ALIGN_TOP_MID, 0, 55);
+    lv_obj_align(title, LV_ALIGN_TOP_MID, 0, title_y);
 
     s_scroll = lv_obj_create(s_tile);
     lv_obj_remove_style_all(s_scroll);
-    lv_obj_set_size(s_scroll, 320, 280);
-    lv_obj_align(s_scroll, LV_ALIGN_TOP_MID, 0, 106);
+    lv_obj_set_size(s_scroll, scroll_w, scroll_h);
+    lv_obj_align(s_scroll, LV_ALIGN_TOP_MID, 0, scroll_y);
     lv_obj_set_scroll_dir(s_scroll, LV_DIR_VER);
     lv_obj_set_scrollbar_mode(s_scroll, LV_SCROLLBAR_MODE_ACTIVE);
     lv_obj_remove_flag(s_scroll, LV_OBJ_FLAG_SCROLL_ELASTIC);
@@ -195,7 +207,7 @@ void muse_latest_reply_build(lv_obj_t *tileview, muse_latest_reply_font_t font_f
     lv_obj_set_style_width(s_scroll, 2, LV_PART_SCROLLBAR);
 
     s_label = lv_label_create(s_scroll);
-    lv_obj_set_width(s_label, 308);
+    lv_obj_set_width(s_label, s_label_w);
     lv_label_set_long_mode(s_label, LV_LABEL_LONG_WRAP);
     lv_obj_set_style_text_font(s_label, s_font_for(muse_lang_menu("No reply yet")), 0);
     muse_theme_set_style_text_color(s_label, lv_color_hex(0xd8d2ff), 0);
@@ -207,7 +219,7 @@ void muse_latest_reply_build(lv_obj_t *tileview, muse_latest_reply_font_t font_f
 
     s_new = lv_button_create(s_tile);
     lv_obj_set_size(s_new, 190, 42);
-    lv_obj_align(s_new, LV_ALIGN_TOP_MID, 0, 372);
+    lv_obj_align(s_new, LV_ALIGN_TOP_MID, 0, new_y);
     muse_theme_set_style_bg_color(s_new, lv_color_hex(0xa77dff), 0);
     lv_obj_set_style_radius(s_new, 21, 0);
     lv_obj_set_style_shadow_width(s_new, 0, 0);
