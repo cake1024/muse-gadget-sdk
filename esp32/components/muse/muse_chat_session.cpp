@@ -2443,6 +2443,7 @@ static void on_event(cJSON *line)
     }
     cJSON *payload = cJSON_GetObjectItem(line, "payload");
     if (!strcmp(event, "agent.status") && !cJSON_IsTrue(cJSON_GetObjectItem(payload, "is_thread"))) {
+        s_conn.last_use_us = now_us();
         /* The main chat's status, whoever asked: the face shows it while idle.
          * Older servers send only "status", where a finished run is idle too
          * (as agent_status() reads it). */
@@ -3262,7 +3263,11 @@ static void handle(const cmd_t &cmd)
             turn_fail("CANCELLED");
         }
         break;
-    case CMD_WAKE:   /* only ends hatch_task's resting wait */
+    case CMD_WAKE:   /* end resting wait and reconnect if closed while asleep */
+        if (!s_connected && s_auto_next_us == INT64_MAX) {
+            s_auto_next_us = 0;
+            s_auto_backoff_us = AUTO_RETRY_MIN_US;
+        }
         break;
 #if CONFIG_MUSE_PHOTO_NOTES
     case CMD_PHOTO:
@@ -3444,10 +3449,10 @@ static void hatch_task(void *arg)
         int64_t t = now_us();
         if (t - s_conn.last_rx_us > DEAD_US) {
             drop_connection("server went quiet");
-        } else if (s_turn.phase == P_IDLE && !call_busy() && !s_pending.active && !muse_options_waiting() && t - s_conn.last_use_us > IDLE_CLOSE_US) {
+        } else if (s_resting && s_turn.phase == P_IDLE && !call_busy() && !s_pending.active && !muse_options_waiting() && t - s_conn.last_use_us > IDLE_CLOSE_US) {
             disconnect("idle");
             muse_hatch_report(MUSE_HATCH_UNTESTED, "");
-            s_auto_next_us = INT64_MAX;   /* the next turn connects */
+            s_auto_next_us = INT64_MAX;   /* CMD_WAKE or the next turn reconnects */
         } else if (t - s_conn.last_ping_us > PING_US) {
             s_conn.last_ping_us = t;
             if (!ws_send_ping(s_conn.tls)) {
