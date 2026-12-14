@@ -11,6 +11,9 @@
 #include "avatar_identity.h"
 #include "avatar_webp.h"
 #include "cJSON.h"
+#ifdef ESP_PLATFORM
+#include "sdkconfig.h"
+#endif
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -29,9 +32,13 @@ bool avatar_identity_url_ok(const char *url, size_t cap) {
     return true;
 }
 
-/* The light variant when it is a valid URL, else the dark one. */
+/* Pick the preferred appearance variant when it is a valid URL, else fall back. */
 const char *avatar_identity_pick_url(const cJSON *urls, size_t cap) {
+#if CONFIG_MUSE_AVATAR_PREFER_DARK
+    static const char *const appearances[] = {"dark", "light"};
+#else
     static const char *const appearances[] = {"light", "dark"};
+#endif
     for (size_t i = 0; i < sizeof(appearances) / sizeof(appearances[0]); i++) {
         const cJSON *url = cJSON_GetObjectItemCaseSensitive(urls, appearances[i]);
         if (cJSON_IsString(url) && avatar_identity_url_ok(url->valuestring, cap)) return url->valuestring;

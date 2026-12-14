@@ -253,13 +253,19 @@ def install(port, path):
         if manifest.get('source')!=data[28:60].hex():
             raise ValueError('Avatar changed: export and convert its current clips before installation')
         def command(cmd, timeout=20):
-            b.write_line(cmd)
+            # Pace lines in 64-byte USB-Serial/JTAG packets so the S3 RX FIFO
+            # does not drop bytes during sustained chunk uploads.
+            raw = ('>' + cmd + '\n').encode()
+            for i in range(0, len(raw), 64):
+                b.write(raw[i:i + 64])
+                if i + 64 < len(raw):
+                    time.sleep(0.002)
             if receive(b, '@avatar_install ', timeout) != 'ok':
                 raise RuntimeError('Firmware rejected installation')
         try:
             command('avatar.motion.begin=%d' % len(data))
-            for offset in range(0, len(data), 600):
-                command('avatar.motion.chunk=%d:%s' % (offset, base64.b64encode(data[offset:offset+600]).decode()))
+            for offset in range(0, len(data), 240):
+                command('avatar.motion.chunk=%d:%s' % (offset, base64.b64encode(data[offset:offset+240]).decode()))
             command('avatar.motion.commit', 60)
         except BaseException:
             try:

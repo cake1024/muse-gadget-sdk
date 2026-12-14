@@ -4156,6 +4156,10 @@ static void frame_tick_body(void)
         return;
     }
     s_avatar_up = true;
+    muse_state_presence(&s_presence, s_presence_text, sizeof(s_presence_text), &s_presence_version);
+    bool working_now = muse_voice_call_view() == MUSE_VOICE_VIEW_WORKING ||
+                       mode == MUSE_MODE_THINKING ||
+                       (mode == MUSE_MODE_IDLE && s_presence == MUSE_PRESENCE_BUSY);
     muse_pose_t pose = {
         /* A pending reply keeps its green progress ring, but isn't speech. */
         .mode = mode == MUSE_MODE_SPEAKING && muse_voice_reply_waiting() ? MUSE_MODE_IDLE : mode,
@@ -4163,7 +4167,7 @@ static void frame_tick_body(void)
         .mode_t = mode_t,
         .level = s_level,
         .happy = muse_state_happiness(),
-        .working = muse_voice_call_view() == MUSE_VOICE_VIEW_WORKING ? 1.0f : 0,
+        .working = working_now ? 1.0f : 0,
     };
     bool render_builtin = true;
 #if CONFIG_MUSE_PIXEL_AVATAR

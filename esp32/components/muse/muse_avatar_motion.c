@@ -38,6 +38,7 @@ static unsigned s_epoch=1;
 static frame_t *s_frame;
 static atomic_bool s_enabled=true,s_running,s_failed,s_installing;
 static atomic_int s_want=-1;
+static atomic_int s_activity=-1;
 static atomic_uint s_preview;
 static atomic_int_fast64_t s_preview_until;
 static atomic_int_fast64_t s_last_ui;
@@ -106,7 +107,8 @@ void muse_avatar_motion_bind(const uint8_t source[32],const uint8_t binding[32])
     if(old)release_frame(&old->view);
 }
 void muse_avatar_motion_enable(bool enabled) { atomic_store(&s_enabled,enabled); if(!enabled) {atomic_store(&s_want,-1);publish(NULL);} else {atomic_store(&s_failed,false);atomic_store(&s_retry_after,0);} }
-static uint8_t *load_pack(const uint8_t source[32],const uint8_t binding[32],muse_avatar_pack_t *p) {
+static uint8_t *load_pack(const uint8_t source[32],const uint8_t binding[32],muse_avatar_pack_t *p,bool *transient) {
+    if(transient)*transient=false;
 #if defined(MUSE_AVATAR_BUILTIN_PACK)
     /* A development pack built into the app (MUSE_AVATAR_ANIMATIONS_PACK).
      * It has no paired-VM binding and plays whatever the current avatar, so
@@ -116,23 +118,26 @@ static uint8_t *load_pack(const uint8_t source[32],const uint8_t binding[32],mus
     extern const uint8_t pack_end[] asm("_binary_avatar_motion_mav_end");
     size_t size=(size_t)(pack_end-pack_start);
     (void)source;(void)binding;
-    uint8_t *data=size>96 && size<=MUSE_AVATAR_PACK_MAX &&
-        heap_caps_get_free_size(MALLOC_CAP_SPIRAM)>size+RESERVE?
-        heap_caps_malloc(size,MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT):NULL;
-    if(!data) return NULL;
+    if(size<=96 || size>MUSE_AVATAR_PACK_MAX) return NULL;
+    if(heap_caps_get_free_size(MALLOC_CAP_SPIRAM)<=size+RESERVE) {if(transient)*transient=true;return NULL;}
+    uint8_t *data=heap_caps_malloc(size,MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT);
+    if(!data) {if(transient)*transient=true;return NULL;}
     memcpy(data,pack_start,size);
     if(!muse_avatar_pack_parse(data,size,data+28,p)) {heap_caps_free(data);return NULL;}
     return data;
 #else
-    if(!muse_avatar_files_mount()) return NULL;
+    if(!muse_avatar_files_mount()) {if(transient)*transient=true;return NULL;}
     FILE *f=fopen(PACK_FILE,"rb");if(!f)return NULL;
     uint8_t stored_binding[32];
     bool ok=!fseek(f,0,SEEK_END);long length=ok?ftell(f):-1;
     ok=ok && length>96 && length<=MUSE_AVATAR_PACK_MAX+32 && !fseek(f,0,SEEK_SET);
     size_t size=ok?(size_t)length-32:0;
     if(ok) ok=fread(stored_binding,1,32,f)==32 && !memcmp(stored_binding,binding,32);
-    uint8_t *data=ok && heap_caps_get_free_size(MALLOC_CAP_SPIRAM)>size+RESERVE?
-        heap_caps_malloc(size,MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT):NULL;
+    if(ok && heap_caps_get_free_size(MALLOC_CAP_SPIRAM)<=size+RESERVE) {
+        fclose(f);if(transient)*transient=true;return NULL;
+    }
+    uint8_t *data=ok?heap_caps_malloc(size,MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT):NULL;
+    if(ok && !data) {fclose(f);if(transient)*transient=true;return NULL;}
     ok=data && fread(data,1,size,f)==size && !ferror(f);
     fclose(f);
     if(ok) ok=muse_avatar_pack_parse(data,size,source,p);
@@ -168,8 +173,9 @@ static void run(void *arg) {
         if(wanted_epoch!=epoch) {
             muse_vdec_close(dec);dec=NULL;heap_caps_free(bytes);bytes=NULL;clip=-1;
             atomic_store(&s_loaded,0);atomic_store(&s_allocated,0);epoch=wanted_epoch;
-            bytes=load_pack(source,binding,&pack);
-            if(!bytes) {atomic_store(&s_failed,true);break;}
+            bool transient=false;
+            bytes=load_pack(source,binding,&pack,&transient);
+            if(!bytes) {if(!transient)atomic_store(&s_failed,true);break;}
             atomic_store(&s_coverage,pack.coverage);atomic_store(&s_loaded,(unsigned)pack.size);
         }
         int want=atomic_load(&s_want);
@@ -190,7 +196,7 @@ static void run(void *arg) {
         if(want!=clip || !dec) {
             bool different=want!=clip;
             muse_vdec_close(dec);dec=NULL;
-            if(heap_caps_get_free_size(MALLOC_CAP_SPIRAM)<RESERVE+768*1024 ||
+            if(heap_caps_get_free_size(MALLOC_CAP_SPIRAM)<RESERVE+384*1024 ||
                heap_caps_get_free_size(MUSE_SIMD_CAPS)<48*1024) break;
             if(!scratch) scratch=heap_caps_malloc(MUSE_AVATAR_FRAME_MAX,MALLOC_CAP_SPIRAM|MALLOC_CAP_8BIT);
             if(!scratch) {atomic_store(&s_failed,true);break;}
@@ -202,7 +208,10 @@ static void run(void *arg) {
         const uint8_t *data;uint32_t size;
         if(frame==pack.clip[clip].frames) {
             /* No prediction across loop boundaries; every clip starts with an IDR. */
-            if(!pack.clip[clip].loop) {atomic_store(&s_want,MUSE_CLIP_IDLE);continue;}
+            if(!pack.clip[clip].loop) {
+                if(atomic_load(&s_activity)==clip) atomic_store(&s_activity,-1);
+                atomic_store(&s_want,MUSE_CLIP_IDLE);continue;
+            }
             muse_vdec_close(dec);dec=NULL;continue;
         }
         if(!muse_avatar_pack_frame(&pack,(unsigned)clip,&cursor,&data,&size)) {atomic_fetch_add(&s_errors,1);atomic_store(&s_failed,true);break;}
@@ -248,11 +257,22 @@ bool muse_avatar_motion_preview(unsigned clip) {
     if(clip>=MUSE_AVATAR_CLIPS || !(atomic_load(&s_coverage)&(1u<<clip)))return false;
     atomic_store(&s_preview,clip);atomic_store(&s_preview_until,esp_timer_get_time()+8000000);return true;
 }
+void muse_avatar_motion_set_activity(int clip) {
+    atomic_store(&s_activity,clip);
+}
 void muse_avatar_motion_tick(const muse_pose_t *pose) {
     if(!atomic_load(&s_enabled) || muse_avatar_source()!=MUSE_AVATAR_PERSONAL) {atomic_store(&s_want,-1);return;}
     unsigned coverage=atomic_load(&s_coverage);
-    int clip=pose->mode==MUSE_MODE_BOOT && (coverage&(1u<<MUSE_CLIP_WAKING))?MUSE_CLIP_WAKING:
-        pose->mode==MUSE_MODE_THINKING && pose->working>0 && (coverage&(1u<<MUSE_CLIP_WORKING))?MUSE_CLIP_WORKING:MUSE_CLIP_IDLE;
+    int act=atomic_load(&s_activity);
+    int clip=MUSE_CLIP_IDLE;
+    if(pose->mode==MUSE_MODE_BOOT && (coverage&(1u<<MUSE_CLIP_WAKING))) {
+        clip=MUSE_CLIP_WAKING;
+    } else if(act==MUSE_CLIP_CELEBRATE && (coverage&(1u<<MUSE_CLIP_CELEBRATE))) {
+        clip=MUSE_CLIP_CELEBRATE;
+    } else if(pose->mode==MUSE_MODE_THINKING || pose->working>0) {
+        if(act>=0 && act<MUSE_AVATAR_CLIPS && (coverage&(1u<<act))) clip=act;
+        else if(coverage&(1u<<MUSE_CLIP_WORKING)) clip=MUSE_CLIP_WORKING;
+    }
     if(pose->mode==MUSE_MODE_IDLE && pose->happy<=0.01f && esp_timer_get_time()<atomic_load(&s_preview_until)) clip=(int)atomic_load(&s_preview);
     atomic_store(&s_want,clip);atomic_store(&s_last_ui,esp_timer_get_time());
     if(pose->mode==MUSE_MODE_LISTENING || pose->mode==MUSE_MODE_SPEAKING || pose->mode==MUSE_MODE_OFF || atomic_load(&s_installing))return;

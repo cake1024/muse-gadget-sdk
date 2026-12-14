@@ -94,6 +94,11 @@ extern "C" {
 #if CONFIG_MUSE_RESEND_NOTES
 #include "muse_resend.h"
 #endif
+#if CONFIG_MUSE_AVATAR_ANIMATIONS
+extern "C" {
+#include "muse_avatar_motion.h"
+}
+#endif
 
 #include "noise_device_key_attestation.h"
 #include "noise_device_key_auth.h"
@@ -1045,6 +1050,9 @@ static void disconnect(const char *why)
     }
     s_connected = false;
     muse_state_set_presence(MUSE_PRESENCE_UNKNOWN, nullptr);   /* not known again until the next subscribe */
+#if CONFIG_MUSE_AVATAR_ANIMATIONS
+    muse_avatar_motion_set_activity(-1);
+#endif
 #if CONFIG_MUSE_REALTIME_VOICE
     muse_voice_call_disconnected();
 #endif
@@ -2448,6 +2456,19 @@ static void on_event(cJSON *line)
         muse_presence_t presence = muse_presence_from_code(code);
         if (presence != MUSE_PRESENCE_UNKNOWN) {
             muse_state_set_presence(presence, cJSON_GetStringValue(cJSON_GetObjectItem(payload, "activity_text")));
+#if CONFIG_MUSE_AVATAR_ANIMATIONS
+            int clip = -1;
+            if (code && !strcmp(code, "making_something")) {
+                clip = MUSE_CLIP_MAKING;
+            } else if (code && !strcmp(code, "waiting_for_subagents")) {
+                clip = MUSE_CLIP_WAITING;
+            } else if (code && !strcmp(code, "milestone_level_up")) {
+                clip = MUSE_CLIP_CELEBRATE;
+            } else if (presence == MUSE_PRESENCE_BUSY) {
+                clip = MUSE_CLIP_WORKING;
+            }
+            muse_avatar_motion_set_activity(clip);
+#endif
         }
     }
     if (!strcmp(event, "widget.state_updated")) {

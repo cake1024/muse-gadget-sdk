@@ -44,6 +44,15 @@ menu "Muse"
             are retained. Allocation failure keeps the original image and retries.
             No phone UI, avatar generation, or pixel-style selection is changed.
 
+    config MUSE_AVATAR_PREFER_DARK
+        bool "Prefer dark personal-avatar stills and video variants"
+        depends on MUSE_AVATAR_SYNC
+        default n
+        help
+            Selects Muse's native "dark" appearance variant before "light"
+            when parsing avatar stills and video_variants URLs. Useful for
+            boards with a dark/black canvas.
+
     config MUSE_PIXEL_AVATAR
         bool "Data-only pixel-art personal avatars (experimental)"
         depends on MUSE_AVATAR_SYNC

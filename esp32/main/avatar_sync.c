@@ -155,8 +155,39 @@ bool avatar_sync_motion_keys(uint8_t source[32], uint8_t binding[32]) {
     if (ok) { memcpy(source,s_motion_source,32); memcpy(binding,s_motion_binding,32); }
     portEXIT_CRITICAL(&s_image_guard); return ok;
 }
+static bool motion_owner_binding(uint8_t out[32]) {
+    if (!config_is_provisioned()) return false;
+    char *value = heap_caps_calloc(1, 2048, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    if (!value) return false;
+    mbedtls_md_context_t md; mbedtls_md_init(&md);
+    bool ok = mbedtls_md_setup(&md, mbedtls_md_info_from_type(MBEDTLS_MD_SHA256), 0) == 0 && mbedtls_md_starts(&md) == 0;
+    /* Bind motion packs to the paired VM/device identity rather than the
+     * rotating refresh_token so routine token maintenance does not invalidate
+     * USB-installed packs. Re-pairing/unpairing wipes motion.dat explicitly. */
+    const char *keys[] = {"vm_url", "noise_host", "node_id"};
+    for (size_t i = 0; ok && i < sizeof(keys) / sizeof(keys[0]); i++) {
+        value[0] = 0;
+        config_get_str(keys[i], value, 2048);
+        ok = mbedtls_md_update(&md, (const uint8_t *)value, strlen(value) + 1) == 0;
+    }
+    if (ok) {
+        char vm[128] = {0}, saved[128] = {0};
+        config_get_str("avatar_vm", saved, sizeof(saved));
+        if (noise_ctrl_copy_vm_id(vm, sizeof(vm))) {
+            if (strcmp(vm, saved)) config_set_str("avatar_vm", vm);
+        } else memcpy(vm, saved, sizeof(vm));
+        ok = vm[0] && mbedtls_md_update(&md, (const uint8_t *)vm, strlen(vm) + 1) == 0;
+        muse_settings_hatch_host(value);
+        ok = ok && mbedtls_md_update(&md, (const uint8_t *)value, strlen(value) + 1) == 0;
+        muse_settings_hatch_vm(value);
+        ok = ok && mbedtls_md_update(&md, (const uint8_t *)value, strlen(value) + 1) == 0 && mbedtls_md_finish(&md, out) == 0;
+    }
+    memset(value, 0, 2048); heap_caps_free(value); mbedtls_md_free(&md);
+    return ok;
+}
 static void motion_binding(const avatar_identity_t *id) {
-    uint8_t key[32]={0};
+    uint8_t key[32]={0}, owner[32]={0};
+    if (id && !motion_owner_binding(owner)) id = NULL;
     if (id) {
         mbedtls_md_context_t ctx; mbedtls_md_init(&ctx);
         if (mbedtls_md_setup(&ctx,mbedtls_md_info_from_type(MBEDTLS_MD_SHA256),0) ||
@@ -167,9 +198,9 @@ static void motion_binding(const avatar_identity_t *id) {
     }
     portENTER_CRITICAL(&s_image_guard);
     s_motion_bound=id!=NULL;
-    if (id) { memcpy(s_motion_source,key,32); memcpy(s_motion_binding,s_binding,32); }
+    if (id) { memcpy(s_motion_source,key,32); memcpy(s_motion_binding,owner,32); }
     portEXIT_CRITICAL(&s_image_guard);
-    muse_avatar_motion_bind(id?key:NULL,id?s_binding:NULL);
+    muse_avatar_motion_bind(id?key:NULL,id?owner:NULL);
 #if CONFIG_MUSE_PIXEL_AVATAR
     pixel_identity(id);
 #endif
