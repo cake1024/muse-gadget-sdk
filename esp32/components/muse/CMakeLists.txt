@@ -127,7 +127,9 @@ if(CONFIG_MUSE_ENABLED)
         list(APPEND srcs "muse_chat_link.c")   # text replies over Link's session
     endif()
     list(APPEND srcs "muse_chat_text.c")
-    if(CONFIG_MUSE_CJK_FONT_NOTO)
+    if(CONFIG_MUSE_CJK_FONT_NOTO_TC_28)
+        list(APPEND srcs "fonts/muse_font_cjk_noto_tc_28.c")   # high-res 28 px Noto Sans TC
+    elseif(CONFIG_MUSE_CJK_FONT_NOTO)
         list(APPEND srcs "fonts/muse_font_cjk_noto_16.c")   # captions' CJK fallback
     elseif(CONFIG_MUSE_CJK_FONT)
         list(APPEND srcs "fonts/muse_font_cjk_16.c")

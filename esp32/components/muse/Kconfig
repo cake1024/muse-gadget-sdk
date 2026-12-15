@@ -584,6 +584,26 @@ menu "Muse"
             rarer characters and Korean show as boxes. Takes about 910 KB of
             flash, against about 1.2 MB.
 
+    config MUSE_CJK_FONT_NOTO_TC_28
+        bool "Draw CJK captions and replies with high-res 28 px Noto Sans TC"
+        depends on MUSE_CJK_FONT && !MUSE_CJK_FONT_NOTO && !MUSE_UI_FREEINK
+        select LV_FONT_FMT_TXT_LARGE
+        default n
+        help
+            Anti-aliased 28 px (2-bpp) Noto Sans TC Medium covering ASCII,
+            CJK punctuation, Bopomofo, fullwidth forms, Big5 Level 1 (5,401
+            Traditional Chinese) and GB2312 Level 1 (3,755 Simplified Chinese).
+            Replaces Unifont (~1.2 MB) with ~1.45 MB in flash and zero RAM.
+
+    config MUSE_CJK_FONT_2X
+        bool "Render CJK captions and replies at 2x size (32x32 px)"
+        depends on MUSE_CJK_FONT && !MUSE_CJK_FONT_NOTO && !MUSE_CJK_FONT_NOTO_TC_28 && !MUSE_UI_FREEINK
+        default n
+        help
+            Doubles GNU Unifont's 16x16 CJK bitmaps (and unscii-16 ASCII in
+            reply captions and Latest Reply) to 32x32 px on the fly with no
+            extra flash or RAM. Useful on high-DPI round AMOLED screens.
+
     config MUSE_LATIN_FONT
         bool "Show Vietnamese and other accented letters in captions"
         depends on MUSE_ENABLED && !MUSE_UI_FREEINK

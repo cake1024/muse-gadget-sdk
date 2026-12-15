@@ -1073,7 +1073,10 @@ static const lv_font_t *font_pick(const lv_font_t *full, const lv_font_t *compac
     return s_small ? compact : full;
 }
 
-#if CONFIG_MUSE_CJK_FONT_NOTO
+#if CONFIG_MUSE_CJK_FONT_NOTO_TC_28
+LV_FONT_DECLARE(muse_font_cjk_noto_tc_28)
+#define CJK_FONT muse_font_cjk_noto_tc_28
+#elif CONFIG_MUSE_CJK_FONT_NOTO
 LV_FONT_DECLARE(muse_font_cjk_noto_16)
 #define CJK_FONT muse_font_cjk_noto_16
 #elif CONFIG_MUSE_CJK_FONT
@@ -1138,6 +1141,150 @@ static const lv_font_t *caption_font(void)
 #endif
 }
 
+#if CONFIG_MUSE_CJK_FONT_2X
+/* Integer 2x magnification wrapper around 1-bpp plain LVGL fonts (unscii-16 and
+ * Unifont CJK 16x16 -> 32x32 px) with zero extra flash or heap footprint. */
+static bool get_glyph_dsc_2x(const lv_font_t *font, lv_font_glyph_dsc_t *dsc_out,
+                             uint32_t letter, uint32_t letter_next)
+{
+    const lv_font_t *base = (const lv_font_t *)font->dsc;
+    if (!base || !base->get_glyph_dsc(base, dsc_out, letter, letter_next)) {
+        return false;
+    }
+    dsc_out->adv_w *= 2;
+    dsc_out->box_w *= 2;
+    dsc_out->box_h *= 2;
+    dsc_out->ofs_x *= 2;
+    dsc_out->ofs_y *= 2;
+    dsc_out->stride = 0;
+    dsc_out->resolved_font = font;
+    return true;
+}
+
+static const void *get_glyph_bitmap_2x(lv_font_glyph_dsc_t *g_dsc, lv_draw_buf_t *draw_buf)
+{
+    const lv_font_t *base = (const lv_font_t *)g_dsc->resolved_font->dsc;
+    if (!base || !base->get_glyph_bitmap || !g_dsc->box_w || !g_dsc->box_h) {
+        return NULL;
+    }
+    lv_font_glyph_dsc_t src_dsc = *g_dsc;
+    src_dsc.resolved_font = base;
+    src_dsc.adv_w /= 2;
+    src_dsc.box_w /= 2;
+    src_dsc.box_h /= 2;
+    src_dsc.ofs_x /= 2;
+    src_dsc.ofs_y /= 2;
+    src_dsc.stride = 0;
+    src_dsc.req_raw_bitmap = 1;
+    const uint8_t *raw = (const uint8_t *)base->get_glyph_bitmap(&src_dsc, NULL);
+    if (!raw) {
+        return NULL;
+    }
+    uint32_t sw = src_dsc.box_w, sh = src_dsc.box_h;
+    if (g_dsc->req_raw_bitmap) {
+        static uint8_t raw2x[256];
+        uint32_t dw = g_dsc->box_w, dh = g_dsc->box_h;
+        uint32_t bytes = (dw * dh + 7) / 8;
+        if (bytes > sizeof(raw2x)) {
+            return NULL;
+        }
+        memset(raw2x, 0, bytes);
+        for (uint32_t y = 0; y < sh; y++) {
+            for (uint32_t x = 0; x < sw; x++) {
+                uint32_t sbit = y * sw + x;
+                if ((raw[sbit >> 3] >> (7 - (sbit & 7))) & 1) {
+                    for (uint32_t dy = 0; dy < 2; dy++) {
+                        for (uint32_t dx = 0; dx < 2; dx++) {
+                            uint32_t dbit = (2 * y + dy) * dw + (2 * x + dx);
+                            raw2x[dbit >> 3] |= (uint8_t)(1u << (7 - (dbit & 7)));
+                        }
+                    }
+                }
+            }
+        }
+        return raw2x;
+    }
+    if (!draw_buf || !draw_buf->data) {
+        return NULL;
+    }
+    uint32_t stride_out = lv_draw_buf_width_to_stride(g_dsc->box_w, LV_COLOR_FORMAT_A8);
+    uint8_t *out = draw_buf->data;
+    for (uint32_t y = 0; y < sh; y++) {
+        uint8_t *row0 = out + (2 * y) * stride_out;
+        uint8_t *row1 = row0 + stride_out;
+        for (uint32_t x = 0; x < sw; x++) {
+            uint32_t sbit = y * sw + x;
+            uint8_t v = ((raw[sbit >> 3] >> (7 - (sbit & 7))) & 1) ? 0xFF : 0x00;
+            row0[2 * x] = v;
+            row0[2 * x + 1] = v;
+            row1[2 * x] = v;
+            row1[2 * x + 1] = v;
+        }
+    }
+    lv_draw_buf_flush_cache(draw_buf, NULL);
+    return draw_buf;
+}
+
+static const lv_font_t *cjk_font_2x(void)
+{
+    static lv_font_t font;
+    if (!font.get_glyph_dsc) {
+        font = CJK_FONT;
+        font.dsc = &CJK_FONT;
+        font.get_glyph_dsc = get_glyph_dsc_2x;
+        font.get_glyph_bitmap = get_glyph_bitmap_2x;
+        font.line_height = CJK_FONT.line_height * 2;
+        font.base_line = CJK_FONT.base_line * 2;
+        font.static_bitmap = 0;
+#if CONFIG_MUSE_LATIN_FONT
+        font.fallback = latin_caption_font();
+#elif CONFIG_MUSE_EMOJI
+        font.fallback = &muse_font_emoji_16;
+#else
+        font.fallback = NULL;
+#endif
+    }
+    return &font;
+}
+
+static const lv_font_t *reply_caption_font(void)
+{
+    static lv_font_t font;
+    if (!font.get_glyph_dsc) {
+        font = lv_font_unscii_16;
+        font.dsc = &lv_font_unscii_16;
+        font.get_glyph_dsc = get_glyph_dsc_2x;
+        font.get_glyph_bitmap = get_glyph_bitmap_2x;
+        font.line_height = lv_font_unscii_16.line_height * 2;
+        font.base_line = lv_font_unscii_16.base_line * 2;
+        font.static_bitmap = 0;
+        font.fallback = cjk_font_2x();
+    }
+    return &font;
+}
+#elif CONFIG_MUSE_CJK_FONT_NOTO_TC_28
+static const lv_font_t *reply_caption_font(void)
+{
+    static lv_font_t font;
+    if (!font.get_glyph_dsc) {
+        font = muse_font_cjk_noto_tc_28;
+#if CONFIG_MUSE_EMOJI
+        font.fallback = &muse_font_emoji_16;
+#elif CONFIG_MUSE_LATIN_FONT
+        font.fallback = latin_caption_font();
+#else
+        font.fallback = &lv_font_unscii_16;
+#endif
+    }
+    return &font;
+}
+#else
+static const lv_font_t *reply_caption_font(void)
+{
+    return caption_font();
+}
+#endif
+
 /* The small screen's caption band: two lines of unscii-8, as replies are paged
  * there, 2 px apart with 2 px above and below. */
 static int caption_band_h(void)
@@ -1162,6 +1309,11 @@ static int caption_band_h(void)
  * accented letters and no CJK. */
 static const lv_font_t *caption_font_for(const char *text)
 {
+#if CONFIG_MUSE_CJK_FONT_NOTO_TC_28
+    if (muse_text_has_cjk(text)) {
+        return reply_caption_font();
+    }
+#endif
 #if CONFIG_MUSE_LATIN_FONT
 #if CONFIG_MUSE_CJK_FONT
     if (muse_text_has_cjk(text)) {
@@ -1174,6 +1326,16 @@ static const lv_font_t *caption_font_for(const char *text)
 #endif
     (void)text;
     return caption_font();
+}
+
+static const lv_font_t *reply_caption_font_for(const char *text)
+{
+#if CONFIG_MUSE_CJK_FONT_2X || CONFIG_MUSE_CJK_FONT_NOTO_TC_28
+    (void)text;
+    return reply_caption_font();
+#else
+    return caption_font_for(text);
+#endif
 }
 #endif
 
@@ -1474,7 +1636,13 @@ static const lv_font_t *reply_font(const lv_font_t *base, lv_font_t *copy)
     }
 #if CONFIG_MUSE_CJK_FONT
     *copy = *base;
+#if CONFIG_MUSE_CJK_FONT_NOTO_TC_28
+    copy->fallback = reply_caption_font();
+#elif CONFIG_MUSE_CJK_FONT_2X
+    copy->fallback = (base == &lv_font_montserrat_28) ? cjk_font_2x() : caption_font();
+#else
     copy->fallback = caption_font();
+#endif
     return copy;
 #elif CONFIG_MUSE_LATIN_FONT
     *copy = *base;
@@ -1512,9 +1680,14 @@ static void layout_read(int size)
         l->font = reply_font(SIZES[size], &copies[size]);
         l->scale = 1;
     } else {
-        l->font = caption_font();
+        l->font = reply_caption_font();
+#if CONFIG_MUSE_CJK_FONT_2X || CONFIG_MUSE_CJK_FONT_NOTO_TC_28
+        /* Already full size natively via reply_caption_font(); keep scale at 1. */
+        l->scale = 1;
+#else
         /* Rim hints fix a narrow reading column; doubled letters wouldn't fit it. */
         l->scale = s_w >= 400 && !muse_board->rim_controls ? 2 : 1;
+#endif
     }
     int ring_in = s_ring_in, top = s_read_top;
     int cw = lv_font_get_glyph_width(l->font, 'M', ' ') * l->scale;
@@ -1558,7 +1731,7 @@ static void build_answer(lv_obj_t *face, int ring_in)
         int d = ring_in - spk_r - 4;   /* just inside the ring, even when swollen */
         spk_x = -(int)sqrtf((float)(d * d - spk_y * spk_y));
     }
-    const lv_font_t *font = caption_font();
+    const lv_font_t *font = reply_caption_font();
     int cw = lv_font_get_glyph_width(font, 'M', ' ');
     int pitch = lv_font_get_line_height(font) + CAPTION_LINE_SPACE;
 
@@ -1592,6 +1765,9 @@ static void build_answer(lv_obj_t *face, int ring_in)
     l->align = LV_TEXT_ALIGN_CENTER;
     art_bottom = l->y + l->px / 2 - ART_BLANK_ROWS * MINI_CELL_PX;
     s_read_top = (art_bottom > spk_y + spk_r ? art_bottom : spk_y + spk_r) + 8;
+#if CONFIG_MUSE_CJK_FONT_2X || CONFIG_MUSE_CJK_FONT_NOTO_TC_28
+    muse_settings_set_text_size_default(MUSE_TEXT_XLARGE);
+#endif
     layout_read(muse_settings_text_size());
     ESP_LOGI(TAG, "reply pages: %d x %d heard", s_answers[ANSWER_HEARD].cols, s_answers[ANSWER_HEARD].lines);
 
@@ -1964,7 +2140,7 @@ static void build_screen(void)
 #if CONFIG_MUSE_LATEST_REPLY
         /* The latest reply first (column 0, muse_latest_reply.c); on the v1.0
          * home, Status between it and the home. */
-        muse_latest_reply_build(s_tv, caption_font_for);
+        muse_latest_reply_build(s_tv, reply_caption_font_for);
         left_pages = true;
         if (s_home) {
             s_status = lv_tileview_add_tile(s_tv, 1, 0, LV_DIR_HOR);
@@ -3795,8 +3971,10 @@ static void update_status(muse_mode_t mode, float now)
         } else if (s_small) {
             set_caption_font(shown);
         }
-        if (lbl == s_caption_lbl ? !s_small : !s_answers[answer].own_font) {
-            lv_obj_set_style_text_font(lbl, caption_font_for(shown), 0);
+        if (lbl == s_caption_lbl) {
+            if (!s_small) lv_obj_set_style_text_font(lbl, caption_font_for(shown), 0);
+        } else if (!s_answers[answer].own_font) {
+            lv_obj_set_style_text_font(lbl, reply_caption_font_for(shown), 0);
         }
 #endif
         if (lbl == s_caption_lbl && shown == caption) {

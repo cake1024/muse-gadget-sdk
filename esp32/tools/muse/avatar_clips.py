@@ -252,20 +252,30 @@ def install(port, path):
         manifest=json.loads(request(b,'avatar.assets','@avatar_assets '))
         if manifest.get('source')!=data[28:60].hex():
             raise ValueError('Avatar changed: export and convert its current clips before installation')
-        def command(cmd, timeout=20):
-            # Pace lines in 64-byte USB-Serial/JTAG packets so the S3 RX FIFO
-            # does not drop bytes during sustained chunk uploads.
+        def command(cmd, timeout=20, retries=0):
+            # Pace lines in 48-byte USB-Serial/JTAG packets so the S3 RX FIFO
+            # does not drop bytes during sustained chunk uploads, and retry a
+            # dropped chunk line if the board didn't receive its newline.
             raw = ('>' + cmd + '\n').encode()
-            for i in range(0, len(raw), 64):
-                b.write(raw[i:i + 64])
-                if i + 64 < len(raw):
-                    time.sleep(0.002)
-            if receive(b, '@avatar_install ', timeout) != 'ok':
-                raise RuntimeError('Firmware rejected installation')
+            for attempt in range(retries + 1):
+                for i in range(0, len(raw), 48):
+                    b.write(raw[i:i + 48])
+                    if i + 48 < len(raw):
+                        time.sleep(0.004)
+                try:
+                    if receive(b, '@avatar_install ', timeout) != 'ok':
+                        raise RuntimeError('Firmware rejected installation')
+                    return
+                except TimeoutError:
+                    if attempt == retries:
+                        raise
+                    b.write(b'\n')
+                    time.sleep(0.05)
         try:
             command('avatar.motion.begin=%d' % len(data))
             for offset in range(0, len(data), 240):
-                command('avatar.motion.chunk=%d:%s' % (offset, base64.b64encode(data[offset:offset+240]).decode()))
+                command('avatar.motion.chunk=%d:%s' % (offset, base64.b64encode(data[offset:offset+240]).decode()),
+                        timeout=5, retries=3)
             command('avatar.motion.commit', 60)
         except BaseException:
             try:

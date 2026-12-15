@@ -23,13 +23,17 @@ CONFIG_MUSE_DEVICE_GUIDE="devices/guides/muse-waveshare-s3-175c.md"
 CONFIG_MUSE_MOTION_GESTURES=y
 CONFIG_ESPTOOLPY_FLASHSIZE_32MB=y
 CONFIG_ESPTOOLPY_FLASHSIZE="32MB"
+CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions_muse_32mb.csv"
 
 CONFIG_SPIRAM=y
 CONFIG_SPIRAM_MODE_OCT=y
 CONFIG_SPIRAM_SPEED_80M=y
-CONFIG_SPIRAM_FETCH_INSTRUCTIONS=y
-CONFIG_SPIRAM_RODATA=y
-CONFIG_SPIRAM_XIP_FROM_PSRAM=y
+# Keep code and rodata (including the 1.2 MB CJK Unifont table) in flash XIP
+# instead of copying ~3.6 MB into 8 MB PSRAM; copying rodata left only ~1289 KB
+# free PSRAM, below muse_avatar_motion's 1408 KB (RESERVE + 384 KB) decode gate.
+CONFIG_SPIRAM_FETCH_INSTRUCTIONS=n
+CONFIG_SPIRAM_RODATA=n
+CONFIG_SPIRAM_XIP_FROM_PSRAM=n
 CONFIG_FREERTOS_TASK_CREATE_ALLOW_EXT_MEM=y
 CONFIG_ESP32S3_INSTRUCTION_CACHE_32KB=y
 CONFIG_ESP32S3_DATA_CACHE_64KB=y
@@ -45,9 +49,9 @@ CONFIG_SPIRAM_TRY_ALLOCATE_WIFI_LWIP=y
 # PSRAM, so booting without it needn't be allowed.
 CONFIG_SPIRAM_ALLOW_BSS_SEG_EXTERNAL_MEMORY=y
 # CONFIG_SPIRAM_IGNORE_NOTFOUND is not set
-# That forces Wi-Fi's TX buffers static, in internal RAM: 8, not 16, at 1.6 KB
-# each, which voice over the tunnel doesn't fill.
-CONFIG_ESP_WIFI_STATIC_TX_BUFFER_NUM=8
+CONFIG_ESP_WIFI_STATIC_RX_BUFFER_NUM=6
+CONFIG_ESP_WIFI_STATIC_TX_BUFFER_NUM=6
+CONFIG_ESP_WIFI_RX_BA_WIN=12
 
 # Screen off on battery: the CPU drops to the crystal clock and light-sleeps
 # between button polls (muse_input.c). BLE has to allow that with modem sleep;
@@ -70,14 +74,25 @@ CONFIG_USJ_NO_AUTO_LS_ON_CONNECTION=y
 # actually slept, and how long each power lock kept the chip awake.
 CONFIG_PM_LIGHT_SLEEP_CALLBACKS=y
 CONFIG_PM_PROFILING=y
-# Internal RAM is tight at boot and around pairing (the heartbeat's minimum
-# free dips under 8 KB), and code and rodata run from PSRAM above, so:
-# - setup task stacks (pairing, provisioning, the Muse VM lookup) go to
-#   PSRAM: the 8 KB provisioning and lookup stacks otherwise find no free
-#   block, and pairing ends with error_operation_in_progress or Muse can't
-#   reach its VM (the StopWatch and CrowPanel do the same);
-# - allocations of 1 KB and up try PSRAM first (sdkconfig.muse: 4 KB),
-#   leaving the 16 KB of DMA-capable RAM Link waits for before it sends
-#   link.register.
-CONFIG_HOMEHUB_SETUP_TASKS_IN_PSRAM=y
+# Allocations of 1 KB and up try PSRAM first (sdkconfig.muse: 4 KB), keeping
+# internal DMA RAM clear for Wi-Fi, TLS, audio codecs, and H.264 decoding.
 CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL=1024
+
+# My Muse avatar sync, native dark variant, and per-state H.264 clip animations.
+CONFIG_MUSE_AVATAR_SYNC=y
+CONFIG_MUSE_AVATAR_WHITE_MATTE=y
+CONFIG_MUSE_AVATAR_PREFER_DARK=y
+CONFIG_MUSE_AVATAR_ANIMATIONS=y
+
+# High-resolution anti-aliased 28 px (2-bpp) Noto Sans TC Medium covering ASCII,
+# CJK punctuation, Bopomofo, fullwidth forms, Big5 Level 1 (Traditional Chinese),
+# and GB2312 Level 1 (Simplified Chinese) for crisp readability on the 466x466 AMOLED.
+CONFIG_MUSE_CJK_FONT=y
+CONFIG_MUSE_CJK_FONT_NOTO_TC_28=y
+CONFIG_LV_FONT_FMT_TXT_LARGE=y
+
+# Live 2-way voice calls with Muse (tap top button to call / hang up; hold still sends a voice note).
+CONFIG_MUSE_REALTIME_VOICE=y
+
+# Keep internal DMA RAM >= 48 KB for Wi-Fi/TLS, audio codecs, and H.264 avatar decoding.
+CONFIG_MUSE_STATIC_BUFFERS_IN_PSRAM=y

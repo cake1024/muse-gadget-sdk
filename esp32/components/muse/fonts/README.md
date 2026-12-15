@@ -82,6 +82,14 @@ Noto Sans SC is by Adobe and Google (https://github.com/notofonts/noto-cjk),
 licensed under the SIL Open Font License, version 1.1. This file is a
 conversion of an unaltered subset of the font.
 
+`muse_font_cjk_noto_tc_28.c` is the high-resolution Traditional Chinese
+alternative, built in with `CONFIG_MUSE_CJK_FONT_NOTO_TC_28` (selects
+`LV_FONT_FMT_TXT_LARGE`): Noto Sans TC Medium at 28 px, 2 bpp anti-aliased,
+covering ASCII, CJK punctuation, Bopomofo, fullwidth forms, Big5 Level 1
+(5,401 Traditional Chinese), and GB2312 Level 1 (3,755 Simplified Chinese) —
+7,029 glyphs, ~1.45 MB in flash and zero RAM. `tools/muse/gen_cjk_noto_tc_28.py`
+regenerates it from `NotoSansTC-Medium.otf` (Adobe and Google, SIL OFL 1.1).
+
 `muse_font_emoji_16.c` is the caption font's colour emoji, built in only with
 `CONFIG_MUSE_EMOJI`: 190 of the emoji most common in chat replies, as 16x16
 RGB565A8 images, the height of unscii-16 and two of its cells wide, about

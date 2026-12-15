@@ -1,0 +1,19 @@
+# Copyright (c) Meta Platforms, Inc. and affiliates.
+# SPDX-License-Identifier: Apache-2.0
+#
+# Name,    Type, SubType, Offset,     Size,     Flags
+# 32 MB flash layout for boards like Waveshare ESP32-S3-Touch-AMOLED-1.75C.
+# Keeps nvs/otadata/phy_init at the exact same offsets as partitions_muse.csv
+# so Wi-Fi, SDK token, BLE pairing, and settings survive a layout switch.
+# Both 6 MB OTA slots stay inside the lower 16 MB; apps (4 MB) and files (8 MB)
+# sit cleanly in the upper 16 MB.
+nvs,       data, nvs,     0x11000,    0xC000,
+otadata,   data, ota,     0x1D000,    0x2000,
+phy_init,  data, phy,     0x1F000,    0x1000,
+ota_0,     app,  ota_0,   0x20000,    6M,
+ota_1,     app,  ota_1,   0x620000,   6M,
+prod_data, data, 0x40,    0xC20000,   0x1000,
+prod_bak,  data, 0x41,    0xC21000,   0x1000,
+apps,      data, littlefs, 0x1000000, 4M,
+files,     data, littlefs, 0x1400000, 8M,
+mg_queue,  data, 0x4D,    0x1C00000,  0x1D0000,
