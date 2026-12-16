@@ -77,6 +77,11 @@ float muse_voice_monitor_db(void);
 /* Plays a short chirp at the current volume (when idle). */
 void muse_voice_request_chirp(void);
 
+/* Queues a speaker tone (or silence when volume_pct <= 0) for playback when
+ * idle (used by the well-known "speaker" app capability). Non-blocking;
+ * returns false if Muse is busy or the tone queue is full. */
+bool muse_voice_request_tone(float hz, float ms, float volume_pct);
+
 /* Runs muse_audio_loopback_test() at the current volume (when idle); results go to the log. */
 void muse_voice_request_loopback(void);
 

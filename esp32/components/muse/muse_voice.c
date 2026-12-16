@@ -362,6 +362,24 @@ static volatile float s_monitor_db = -100.0f;
 static volatile bool s_chirp;
 static volatile bool s_loopback;
 static volatile bool s_mp3test;
+
+/* Non-blocking ring queue for app speaker.tone() requests, drained on voice_task. */
+#define TONE_QUEUE_CAP 32
+typedef struct {
+    float hz;
+    float ms;
+    float volume;
+} tone_req_t;
+static tone_req_t s_tone_q[TONE_QUEUE_CAP];
+static atomic_uint s_tone_head;
+static atomic_uint s_tone_tail;
+static atomic_flag s_tone_wr_lock = ATOMIC_FLAG_INIT;
+
+static bool tone_pending(void)
+{
+    return atomic_load_explicit(&s_tone_tail, memory_order_acquire) !=
+           atomic_load_explicit(&s_tone_head, memory_order_relaxed);
+}
 static atomic_int s_call_view;
 static atomic_bool s_ptt_call;
 static atomic_bool s_shutdown;
@@ -2652,8 +2670,8 @@ static void voice_task(void *arg)
              * does the wake word opt-in. Not muse_wakeword_listening(): it
              * reads false while resting, and briefly after a reply until the
              * wake task applies playback off. */
-            bool rest = asleep && battery && !s_chirp && !s_mp3test && !s_loopback && !client_playing() &&
-                        !muse_wakeword_enabled();
+            bool rest = asleep && battery && !s_chirp && !s_mp3test && !s_loopback && !tone_pending() &&
+                        !client_playing() && !muse_wakeword_enabled();
 #if HOLD_NOTES
             /* A press goes first: send_held() leaves it queued and returns
              * without backing off, so retrying before it's read would spin. */
@@ -2685,13 +2703,40 @@ static void voice_task(void *arg)
                 muse_state_wait_awake(s_waiting ? HELD_POLL_MS : REST_BACKSTOP_MS);
                 continue;
             }
-            if (s_chirp || s_mp3test || s_loopback) {
+            if (s_chirp || s_mp3test || s_loopback || tone_pending()) {
                 claim_audio(true);
             }
             if (s_chirp) {
                 s_chirp = false;
                 muse_wakeword_set_playback(true);
                 muse_audio_chirp(1);
+                muse_wakeword_set_playback(false);
+                pre_reset();
+            }
+            if (tone_pending()) {
+                muse_wakeword_set_playback(true);
+                bool played = false;
+                while (tone_pending()) {
+                    muse_input_event_t pe;
+                    if (atomic_load(&s_shutdown) || client_playing() ||
+                        xQueuePeek(s_queue, &pe, 0) == pdTRUE) {
+                        unsigned t = atomic_load_explicit(&s_tone_tail, memory_order_acquire);
+                        atomic_store_explicit(&s_tone_head, t, memory_order_release);
+                        break;
+                    }
+                    unsigned head = atomic_load_explicit(&s_tone_head, memory_order_relaxed);
+                    tone_req_t req = s_tone_q[head & (TONE_QUEUE_CAP - 1)];
+                    atomic_store_explicit(&s_tone_head, head + 1, memory_order_release);
+                    voice_fed();
+                    muse_audio_tone(req.hz, req.ms, req.volume);
+                    voice_fed();
+                    played = true;
+                }
+                if (played) {
+                    static const int16_t tail_silence[64];   /* 4 ms flush to silence */
+                    muse_audio_write(tail_silence, sizeof(tail_silence) / sizeof(tail_silence[0]));
+                    muse_audio_write_end();
+                }
                 muse_wakeword_set_playback(false);
                 pre_reset();
             }
@@ -3047,6 +3092,28 @@ void muse_voice_request_chirp(void)
 {
     s_chirp = true;
     muse_state_nudge();
+}
+
+bool muse_voice_request_tone(float hz, float ms, float volume_pct)
+{
+    if (atomic_load(&s_shutdown) || muse_voice_wifi_busy() ||
+        muse_state_mode(NULL) != MUSE_MODE_IDLE || client_playing() ||
+        muse_voice_in_client_capture()) {
+        return false;
+    }
+    while (atomic_flag_test_and_set_explicit(&s_tone_wr_lock, memory_order_acquire)) {}
+    unsigned tail = atomic_load_explicit(&s_tone_tail, memory_order_relaxed);
+    unsigned head = atomic_load_explicit(&s_tone_head, memory_order_acquire);
+    bool ok = (tail - head) < TONE_QUEUE_CAP;
+    if (ok) {
+        s_tone_q[tail & (TONE_QUEUE_CAP - 1)] = (tone_req_t){ hz, ms, volume_pct };
+        atomic_store_explicit(&s_tone_tail, tail + 1, memory_order_release);
+    }
+    atomic_flag_clear_explicit(&s_tone_wr_lock, memory_order_release);
+    if (ok) {
+        muse_state_nudge();
+    }
+    return ok;
 }
 
 void muse_voice_request_loopback(void)

@@ -11,7 +11,7 @@ QMI8658 6-axis IMU.
 | **Holo 3D** | `holo-3d/` | Flick to spin 3D/4D holograms (Icosahedron, 4D Tesseract, Torus Knot, Merkaba) with inertia. Tap or top button switches shape; bottom button switches theme & wireframe/shaded mode. |
 | **Orbit Arcade** | `orbit-arcade/` | Drag around the circle to steer the curved neon rim paddle and smash rotating brick rings. Tap to launch/restart; top or bottom button restarts. |
 | **Labyrinth** | `neon-labyrinth/` | Tilt the device (QMI8658 `accel` capability, with touch-drag fallback) to roll the neon marble through rotating concentric gates to the center portal. Bottom button zeros tilt; top button resets/advances level. |
-| **Neon Dice** | `neon-dice/` | Shake or tap to roll D6 (with glowing pips), D20 (with NAT 20/NAT 1 bursts), D4, D8, D10, D12, or D100 in 1×–4× pools with live totals & history. Swipe left/right or top button cycles die type; swipe up/down or bottom button cycles dice count. |
+| **Neon Dice** | `neon-dice/` | Shake or tap to roll D6 (with glowing pips), D20 (with NAT 20/NAT 1 bursts & sound effects), D4, D8, D10, D12, or D100 in 1×–4× pools with live totals, history, and dice roll audio (`speaker` capability). Swipe left/right or top button cycles die type; swipe up/down or bottom button cycles dice count. |
 
 Hold the **top button for 2 seconds** inside any app to exit back to the launcher/face.
 

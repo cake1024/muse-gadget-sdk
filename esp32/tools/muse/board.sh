@@ -133,12 +133,18 @@ if [ "$target" = esp32s31 ]; then
 fi
 if [ "$cmd" = dir ]; then
     :   # needs no ESP-IDF
-elif [ -n "${IDF_EXPORT:-}" ]; then
-    . "$IDF_EXPORT" >/dev/null 2>&1
-elif ! command -v idf.py >/dev/null 2>&1; then
-    for d in "$HOME/.espressif/esp-idf-v6.0.3" "${IDF_PATH:-}" "$HOME/esp/esp-idf-v6.0.3" "$HOME/esp/esp-idf-v6" "$HOME/esp/esp-idf"; do
-        [ -n "$d" ] && [ -f "$d/export.sh" ] && { . "$d/export.sh" >/dev/null 2>&1; break; }
-    done
+else
+    case ":$PATH:" in
+        *:/opt/homebrew/bin:*) ;;
+        *) [ -d /opt/homebrew/bin ] && PATH="$PATH:/opt/homebrew/bin" ;;
+    esac
+    if [ -n "${IDF_EXPORT:-}" ]; then
+        . "$IDF_EXPORT" >/dev/null 2>&1
+    elif ! command -v idf.py >/dev/null 2>&1; then
+        for d in "$HOME/.espressif/esp-idf-v6.0.3" "${IDF_PATH:-}" "$HOME/esp/esp-idf-v6.0.3" "$HOME/esp/esp-idf-v6" "$HOME/esp/esp-idf"; do
+            [ -n "$d" ] && [ -f "$d/export.sh" ] && { . "$d/export.sh" >/dev/null 2>&1; break; }
+        done
+    fi
 fi
 [ "$cmd" = dir ] || command -v idf.py >/dev/null 2>&1 || { echo "idf.py not found; activate ESP-IDF v6.0.3 first" >&2; exit 1; }
 cd "$root"
@@ -235,13 +241,26 @@ mosaico_bundle() {
 }
 if [ "$cmd" = build ]; then
     # Boards share managed_components/ with each other and with the Link build,
-    # so build one at a time. Each resolves a different dependency set, and the
-    # component manager fails partway through pruning the last one's (lvgl), so
-    # start clean and leave nothing behind. Something on the host (an indexer)
-    # can recreate files mid-delete, so retry.
-    clean() { for _ in 1 2 3; do rm -rf managed_components dependencies.lock 2>/dev/null && return; sleep 1; done; }
-    clean
-    mkdir -p $B
+    # so build one at a time. Keep managed_components/ and dependencies.lock
+    # across rebuilds of the same board profile for fast incremental builds;
+    # wipe them when switching profiles (or when MUSE_CLEAN_DEPS=1 is set).
+    deps_key="$B|$defaults"
+    deps_stamp=".cache/muse_deps_key"
+    clean() { for _ in 1 2 3; do rm -rf managed_components dependencies.lock "$deps_stamp" 2>/dev/null && return; sleep 1; done; }
+    if [ -n "${MUSE_CLEAN_DEPS:-}" ] || [ ! -d managed_components ] || [ ! -f dependencies.lock ] || \
+       [ ! -f "$deps_stamp" ] || [ "$(cat "$deps_stamp" 2>/dev/null)" != "$deps_key" ]; then
+        clean
+    fi
+    if command -v ccache >/dev/null 2>&1; then
+        export IDF_CCACHE_ENABLE=${IDF_CCACHE_ENABLE:-1}
+    fi
+    # If ninja is available and an existing build dir used Unix Makefiles,
+    # reset it once so idf.py switches cleanly to Ninja.
+    if command -v ninja >/dev/null 2>&1 && [ -f "$B/CMakeCache.txt" ] && \
+       grep -q '^CMAKE_GENERATOR:INTERNAL=Unix Makefiles$' "$B/CMakeCache.txt"; then
+        rm -rf "$B"
+    fi
+    mkdir -p "$B" .cache
     idf.py ${preview:-} -B $B -DIDF_TARGET=$target ${iris:-} -DSDKCONFIG=$B/sdkconfig \
         -DSDKCONFIG_DEFAULTS="$defaults" \
         build > "$log" 2>&1; rc=$?
@@ -251,7 +270,11 @@ if [ "$cmd" = build ]; then
     if [ $rc -eq 0 ] && grep -q '^CONFIG_MUSE_GADGET_BLE_SMP=y' $B/sdkconfig; then
         python3 tools/muse/mcuboot_wrap.py $B/muse-gadget.bin || rc=1
     fi
-    clean
+    if [ $rc -eq 0 ] && [ -d managed_components ] && [ -f dependencies.lock ]; then
+        printf '%s\n' "$deps_key" > "$deps_stamp"
+    else
+        rm -f "$deps_stamp"
+    fi
     grep -E "error:|undefined reference" "$log" | head -20
     tail -3 "$log"
     [ $rc -eq 0 ] || echo "build log: $log"

@@ -4,7 +4,8 @@
  * Uses native LVGL W_LINE / W_ARC / W_OBJ / W_LABEL widgets for silky 30 fps
  * tumbling animations, true glowing pips on D6, distinct polyhedral frames
  * (D4, D6, D8, D10, D12, D20, D100), multi-dice pools (1x-4x) with live total,
- * shockwave & spark bursts, and shake-to-roll via the QMI8658 IMU ("accel").
+ * shockwave & spark bursts, shake-to-roll via the QMI8658 IMU ("accel"),
+ * and tactile dice roll sound effects via the "speaker" capability.
  *
  * Controls:
  *   - Shake device or Tap screen: roll dice!
@@ -17,7 +18,7 @@
 #include <stdint.h>
 #include "gadget.h"
 
-GADGET_MANIFEST("{\"api\":\"1.3\",\"name\":\"neon-dice\",\"title\":\"Neon Dice\",\"icon\":\"dice\",\"color\":\"orange\",\"uses\":[\"accel\"]}");
+GADGET_MANIFEST("{\"api\":\"1.3\",\"name\":\"neon-dice\",\"title\":\"Neon Dice\",\"icon\":\"dice\",\"color\":\"orange\",\"uses\":[\"accel\",\"speaker\"]}");
 
 #define PI_F 3.14159265f
 #define TWO_PI 6.28318530f
@@ -33,16 +34,17 @@ typedef struct {
     int32_t color;
     int32_t glow;
     int shape;   /* 0=tri(D4), 1=sq(D6), 2=diamond(D8), 3=kite(D10), 4=pent(D12), 5=hex(D20), 6=ring(D100) */
+    float base_hz;
 } die_type_t;
 
 static const die_type_t DIE_TYPES[] = {
-    {6,   "D6",   0x00F0FF, 0x0EA5E9, 1},
-    {20,  "D20",  0xFF2E93, 0xA855F7, 5},
-    {4,   "D4",   0xFF5400, 0xEF4444, 0},
-    {8,   "D8",   0x00FFAA, 0x10B981, 2},
-    {10,  "D10",  0xFFD166, 0xF59E0B, 3},
-    {12,  "D12",  0xA855F7, 0x7C3AED, 4},
-    {100, "D100", 0x38BDF8, 0x2563EB, 6},
+    {6,   "D6",   0x00F0FF, 0x0EA5E9, 1, 1180.0f},
+    {20,  "D20",  0xFF2E93, 0xA855F7, 5, 920.0f},
+    {4,   "D4",   0xFF5400, 0xEF4444, 0, 1520.0f},
+    {8,   "D8",   0x00FFAA, 0x10B981, 2, 1320.0f},
+    {10,  "D10",  0xFFD166, 0xF59E0B, 3, 1060.0f},
+    {12,  "D12",  0xA855F7, 0x7C3AED, 4, 980.0f},
+    {100, "D100", 0x38BDF8, 0x2563EB, 6, 1400.0f},
 };
 #define NUM_DIE_TYPES ((int)(sizeof(DIE_TYPES) / sizeof(DIE_TYPES[0])))
 
@@ -79,8 +81,9 @@ static int32_t last_frame_ms = 0;
 static int32_t down_x = 0, down_y = 0, down_ms = 0;
 static int swiped = 0;
 
-/* IMU shake detection */
+/* IMU shake detection & speaker audio */
 static int32_t accel_dev = -1;
+static int32_t speaker_dev = -1;
 static int32_t last_shake_ms = 0;
 
 static uint32_t rng_state = 0xD1CE2026u;
@@ -99,6 +102,85 @@ static uint32_t xorshift(void)
 static int roll_one(int sides)
 {
     return (int)(xorshift() % (uint32_t)sides) + 1;
+}
+
+static float rand_range(float lo, float hi)
+{
+    return lo + (hi - lo) * ((float)(xorshift() & 1023u) / 1023.0f);
+}
+
+static void play_tone(float hz, float ms, float vol)
+{
+    if (speaker_dev <= 0) return;
+    if (hz < 100.0f) hz = 100.0f;
+    if (hz > 7600.0f) hz = 7600.0f;
+    if (ms < 1.0f) ms = 1.0f;
+    if (ms > 2000.0f) ms = 2000.0f;
+    if (vol < 0.0f) vol = 0.0f;
+    if (vol > 100.0f) vol = 100.0f;
+    float p[3] = {hz, ms, vol};
+    dev_call(speaker_dev, DEV_SPEAKER_TONE, p, (int32_t)sizeof(p), "");
+}
+
+static void play_gap(float ms)
+{
+    play_tone(440.0f, ms, 0.0f);
+}
+
+static void play_roll_start(void)
+{
+    float base = DIE_TYPES[type_idx].base_hz;
+    play_tone(base * rand_range(0.95f, 1.15f), 14.0f, 74.0f);
+    play_gap(18.0f);
+    play_tone(base * rand_range(1.12f, 1.34f), 12.0f, 64.0f);
+    if (die_count >= 2) {
+        play_gap(14.0f);
+        play_tone(base * rand_range(0.84f, 1.02f), 11.0f, 58.0f);
+    }
+}
+
+static void play_roll_tick(float u)
+{
+    float base = DIE_TYPES[type_idx].base_hz;
+    float vol = 68.0f - u * 26.0f;
+    float ms = 12.0f + u * 6.0f;
+    play_tone(base * rand_range(0.78f, 1.36f), ms, vol);
+    if (die_count > 1 && u < 0.78f) {
+        play_gap(rand_range(13.0f, 22.0f));
+        play_tone(base * rand_range(0.82f, 1.42f), 11.0f + u * 4.0f, vol * 0.78f);
+    }
+}
+
+static void play_roll_land(int has_nat20, int has_nat1, int all_max)
+{
+    float base = DIE_TYPES[type_idx].base_hz;
+    /* Solid table settle + tiny bounce */
+    play_tone(base * 0.72f, 18.0f, 75.0f);
+    play_gap(22.0f);
+    play_tone(base * 1.12f, 11.0f, 44.0f);
+    play_gap(26.0f);
+
+    if (has_nat20) {
+        /* Triumphant neon arpeggio: C6 -> E6 -> G6 -> C7 */
+        play_tone(1046.5f, 68.0f, 68.0f);
+        play_tone(1318.5f, 68.0f, 72.0f);
+        play_tone(1568.0f, 68.0f, 76.0f);
+        play_tone(2093.0f, 175.0f, 82.0f);
+    } else if (has_nat1) {
+        /* Descending critical-fail drop */
+        play_tone(523.3f, 95.0f, 66.0f);
+        play_gap(14.0f);
+        play_tone(466.2f, 95.0f, 62.0f);
+        play_gap(14.0f);
+        play_tone(392.0f, 195.0f, 58.0f);
+    } else if (all_max) {
+        /* Bright double-sparkle for rolling max value */
+        play_tone(1318.5f, 55.0f, 58.0f);
+        play_tone(1760.0f, 110.0f, 64.0f);
+    } else {
+        /* Crisp settle chime */
+        play_tone(base * 1.25f, 48.0f, 46.0f);
+    }
 }
 
 static char *put_int(char *p, int v)
@@ -348,7 +430,7 @@ static void update_labels(void)
         char hb[40];
         char *hp = put_str(hb, "LAST ");
         for (int i = 0; i < hist_count; i++) {
-            if (i > 0) hp = put_str(hp, " · ");
+            if (i > 0) hp = put_str(hp, " | ");
             hp = put_int(hp, history[i]);
         }
         *hp = 0;
@@ -423,7 +505,7 @@ static void start_roll(int32_t now_ms)
     const die_type_t *dt = &DIE_TYPES[type_idx];
     rolling = 1;
     roll_t = 0.0f;
-    next_flicker = 0.0f;
+    next_flicker = 0.075f;
     ui_set(total_lbl, P_HIDDEN, 1);
     ui_set(banner_lbl, P_HIDDEN, 1);
     banner_until_ms = 0;
@@ -435,6 +517,7 @@ static void start_roll(int32_t now_ms)
         spin_vel[i] = dir * (13.0f + (float)(xorshift() % 6u));
     }
 
+    play_roll_start();
     last_frame_ms = now_ms;
     sys_frame_rate(30);
 }
@@ -445,13 +528,17 @@ static void finish_roll(int32_t now_ms)
     rolling = 0;
     int sum = 0;
     int has_nat20 = 0, has_nat1 = 0;
+    int all_max = 1;
     for (int i = 0; i < die_count; i++) {
         disp_vals[i] = values[i];
         base_angle[i] = 0.0f;
         sum += values[i];
+        if (values[i] != dt->sides) all_max = 0;
         if (dt->sides == 20 && values[i] == 20) has_nat20 = 1;
         if (dt->sides == 20 && values[i] == 1) has_nat1 = 1;
     }
+
+    play_roll_land(has_nat20, has_nat1, all_max);
 
     /* Push to roll history */
     int keep = hist_count < HIST_LEN ? hist_count : HIST_LEN - 1;
@@ -489,6 +576,7 @@ static void cycle_type(int delta, int32_t now_ms)
     render_dice(1.0f);
     update_labels();
     show_banner(dt->label, dt->color, now_ms);
+    play_tone(dt->base_hz * 1.1f, 18.0f, 45.0f);
     sys_frame_rate(30);
 }
 
@@ -511,6 +599,7 @@ static void cycle_count(int delta, int32_t now_ms)
     p = put_str(p, " DICE");
     *p = 0;
     show_banner(b, dt->color, now_ms);
+    play_tone(920.0f + (float)die_count * 180.0f, 18.0f, 45.0f);
     sys_frame_rate(30);
 }
 
@@ -608,11 +697,12 @@ GADGET_EXPORT(on_start) void on_start(void)
     ui_set(banner_lbl, P_CLICKABLE, 0);
     ui_set(banner_lbl, P_HIDDEN, 1);
 
-    /* Open QMI8658 accel for shake-to-roll */
+    /* Open QMI8658 accel for shake-to-roll and locate speaker for roll SFX */
     accel_dev = dev_find(DEV_ACCEL);
     if (accel_dev > 0) {
         dev_open(accel_dev, 25);
     }
+    speaker_dev = dev_find(DEV_SPEAKER);
 
     last_frame_ms = sys_millis();
     render_dice(1.0f);
@@ -706,7 +796,8 @@ GADGET_EXPORT(on_frame) void on_frame(int32_t now_ms)
                 for (int i = 0; i < die_count; i++) {
                     disp_vals[i] = roll_one(sides);
                 }
-                next_flicker = roll_t + 0.045f + u * 0.11f;
+                play_roll_tick(u);
+                next_flicker = roll_t + 0.055f + u * 0.115f;
             }
             float bounce = 1.0f + 0.14f * sinf(u * PI_F);
             render_dice(bounce);

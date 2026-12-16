@@ -741,6 +741,112 @@ void muse_audio_chirp(int rising)
     muse_audio_write_end();
 }
 
+void muse_audio_tone(float hz, float ms, float volume_pct)
+{
+    if (ms < 1.0f) {
+        ms = 1.0f;
+    } else if (ms > 2000.0f) {
+        ms = 2000.0f;
+    }
+    if (hz < 100.0f) {
+        hz = 100.0f;
+    } else if (hz > 7600.0f) {
+        hz = 7600.0f;
+    }
+    if (volume_pct < 0.0f) {
+        volume_pct = 0.0f;
+    } else if (volume_pct > 100.0f) {
+        volume_pct = 100.0f;
+    }
+
+    size_t total = (size_t)(ms * (float)MUSE_AUDIO_RATE / 1000.0f + 0.5f);
+    if (total < 1) {
+        total = 1;
+    }
+
+    int16_t buf[MUSE_AUDIO_CHUNK];
+    if (volume_pct <= 0.0f) {
+        memset(buf, 0, sizeof(buf));
+        size_t pos = 0;
+        while (pos < total) {
+            size_t n = total - pos;
+            if (n > MUSE_AUDIO_CHUNK) {
+                n = MUSE_AUDIO_CHUNK;
+            }
+            muse_audio_write(buf, n);
+            pos += n;
+        }
+        return;
+    }
+
+    /* Short hits (<= 35 ms) get a snappy percussive wood/click envelope with
+     * subtle bar overtones; longer tones get a clean warm musical envelope. */
+    bool percussive = (ms <= 35.0f);
+    float amp = (volume_pct / 100.0f) * 14000.0f;
+    float dphase = 2.0f * (float)M_PI * hz / (float)MUSE_AUDIO_RATE;
+    float phase = 0.0f;
+    float attack = percussive ? 16.0f : 64.0f;      /* 1 ms vs 4 ms */
+    float release = percussive ? 32.0f : 192.0f;    /* 2 ms vs 12 ms */
+    if (attack > (float)total * 0.2f) {
+        attack = (float)total * 0.2f;
+    }
+    if (release > (float)total * 0.35f) {
+        release = (float)total * 0.35f;
+    }
+    bool has_h2 = (hz * 2.0f < 7400.0f);
+    bool has_h3 = percussive && (hz * 2.76f < 7400.0f);
+
+    size_t pos = 0;
+    while (pos < total) {
+        size_t n = total - pos;
+        if (n > MUSE_AUDIO_CHUNK) {
+            n = MUSE_AUDIO_CHUNK;
+        }
+        for (size_t i = 0; i < n; i++) {
+            size_t idx = pos + i;
+            float env = 1.0f;
+            if ((float)idx < attack && attack > 0.0f) {
+                env = (float)idx / attack;
+            } else if (percussive) {
+                float x = ((float)idx - attack) / (float)(total > (size_t)attack ? total - (size_t)attack : 1);
+                env = expf(-4.8f * x);
+            } else {
+                float x = (float)idx / (float)total;
+                env = 0.65f + 0.35f * expf(-2.5f * x);
+            }
+            size_t rem = total - 1 - idx;
+            if ((float)rem < release && release > 0.0f) {
+                env *= (float)rem / release;
+            }
+            float s = sinf(phase);
+            if (percussive) {
+                if (has_h2) {
+                    s += 0.32f * sinf(2.0f * phase);
+                }
+                if (has_h3) {
+                    s += 0.18f * sinf(2.76f * phase);
+                }
+                s *= 0.72f;
+            } else if (has_h2) {
+                s = (s + 0.22f * sinf(2.0f * phase)) * 0.85f;
+            }
+            float v = s * env * amp;
+            if (v > 32767.0f) {
+                v = 32767.0f;
+            } else if (v < -32767.0f) {
+                v = -32767.0f;
+            }
+            buf[i] = (int16_t)v;
+            phase += dphase;
+            if (phase >= 2.0f * (float)M_PI) {
+                phase -= 2.0f * (float)M_PI;
+            }
+        }
+        muse_audio_write(buf, n);
+        pos += n;
+    }
+}
+
 #if CONFIG_MUSE_REPLY_NOTIFY
 void muse_audio_notify(void)
 {

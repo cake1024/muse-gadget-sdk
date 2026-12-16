@@ -107,5 +107,7 @@ float muse_audio_level(const int16_t *mono, size_t frames);
 
 /* Short UI chirp: rising for "go", falling for "done". */
 void muse_audio_chirp(int rising);
+/* Synthesized tone (or silence when volume_pct <= 0) for the "speaker" app capability. */
+void muse_audio_tone(float hz, float ms, float volume_pct);
 /* Two-note "ping" for a reply that just arrived. */
 void muse_audio_notify(void);

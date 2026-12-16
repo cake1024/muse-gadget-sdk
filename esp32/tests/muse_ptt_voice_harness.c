@@ -219,6 +219,7 @@ void muse_hatch_set_resting(bool v) { (void)v; }
 void muse_audio_power(bool v) { (void)v; }
 void muse_audio_selftest(void) {}
 void muse_audio_chirp(int v) { (void)v; }
+void muse_audio_tone(float hz, float ms, float vol) { (void)hz; (void)ms; (void)vol; }
 void muse_audio_write_end(void) {}   /* the speech chain's tail (hatch_reply) */
 void muse_audio_loopback_test(int v) { (void)v; }
 size_t muse_hatch_mp3_selftest(int16_t **p) { *p=NULL; return 0; }

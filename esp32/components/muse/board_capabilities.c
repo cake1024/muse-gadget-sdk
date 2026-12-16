@@ -23,6 +23,7 @@
 #include "muse_board.h"
 #include "capabilities_registry.h"
 #include "muse_state.h"
+#include "muse_voice.h"
 
 /* The well-known battery, exactly as components/muse_apps/sdk/api/api.json has it. */
 static const capability_field_t s_battery_fields[] = {
@@ -55,6 +56,35 @@ static const capability_t s_battery = {
     .n_fields = 4,
     .rate = 0,
     .read = battery_read,
+};
+
+/* The well-known speaker, exactly as components/muse_apps/sdk/api/api.json has it. */
+static const capability_field_t s_tone_params[] = {
+    {"hz", "Hz", 100, 8000},
+    {"ms", "ms", 1, 2000},
+    {"volume", "%", 0, 100},
+};
+
+static int speaker_call(const capability_t *dev, int action, const float *params, int n_params, const char *text)
+{
+    (void)dev;
+    (void)text;
+    if (action != 0 || n_params < 3) {
+        return -1;
+    }
+    return muse_voice_request_tone(params[0], params[1], params[2]) ? 0 : -1;
+}
+
+static const capability_action_t s_speaker_actions[] = {
+    {"tone", "Plays a tone.", s_tone_params, 3, false},
+};
+
+static const capability_t s_speaker = {
+    .name = "speaker",
+    .desc = "Beeps on the gadget's speaker; ERR_BUSY while Muse listens or speaks.",
+    .actions = s_speaker_actions,
+    .n_actions = 1,
+    .call = speaker_call,
 };
 
 static const char *const s_capacitive_events[] = {
@@ -168,5 +198,8 @@ void board_capabilities_init(void)
 {
     if (muse_board && muse_board->read_power) {
         capabilities_registry_register(&s_battery);
+    }
+    if (muse_board && muse_board->audio_init && !muse_board->mic_init) {
+        capabilities_registry_register(&s_speaker);
     }
 }
