@@ -15,8 +15,14 @@
  */
 
 #pragma once
+#include <stdbool.h>
 #include "driver/i2c_master.h"
 #include "muse_motion_core.h"
 
 esp_err_t muse_qmi8658_enable(i2c_master_bus_handle_t bus, bool enable);
 esp_err_t muse_qmi8658_read(muse_motion_sample_t *out);
+
+/* Shared helpers for capabilities_registry (qmi8658_device.c). */
+esp_err_t muse_qmi8658_probe(i2c_master_bus_handle_t bus);
+esp_err_t muse_qmi8658_app_set(i2c_master_bus_handle_t bus, bool accel_on, bool gyro_on);
+esp_err_t muse_qmi8658_read_ag(float acc_g[3], float gyr_dps[3], bool read_gyro);

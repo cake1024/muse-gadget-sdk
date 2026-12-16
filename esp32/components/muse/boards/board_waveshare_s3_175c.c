@@ -54,6 +54,9 @@ static esp_err_t motion_enable(bool enable)
     return muse_qmi8658_enable(bsp_i2c_get_handle(), enable);
 }
 #endif
+#if CONFIG_CAPABILITIES_REGISTRY
+#include "qmi8658_device.h"
+#endif
 
 static const char *TAG = "board";
 
@@ -128,6 +131,15 @@ static esp_err_t init(void)
     if (err != ESP_OK) {
         ESP_LOGW(TAG, "unused rails left on (%s)", esp_err_to_name(err));
     }
+#if CONFIG_CAPABILITIES_REGISTRY
+    /* Screen frame (x right, y up, z out of screen) mapped from the QMI8658. */
+    const qmi8658_device_cfg_t imu = {
+        .bus = bsp_i2c_get_handle(),
+        .axis = {0, 1, 2},
+        .sign = {1, 1, 1},
+    };
+    qmi8658_device_register(&imu);
+#endif
     return ESP_OK;
 }
 

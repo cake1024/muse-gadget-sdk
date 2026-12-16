@@ -1,0 +1,38 @@
+# Visual Toy Apps for Waveshare ESP32-S3-Touch-AMOLED-1.75C
+
+Six high-contrast WebAssembly (`MUSE_APPS=1`) visual toy apps designed for the
+466×466 round CO5300 AMOLED display, CST9217 touch panel, side buttons, and
+QMI8658 6-axis IMU.
+
+| App | Folder | Controls |
+|---|---|---|
+| **Plasma Globe** | `plasma-globe/` | Touch & drag to pull crackling plasma bolts to your finger. Top/bottom button (or double-tap core) cycles 4 palettes. |
+| **Kaleidoscope** | `neon-kaleidoscope/` | Drag to paint neon mandalas with 6×/8×/12×/16× dihedral symmetry. Top button cycles symmetry, bottom button cycles palettes, double-tap clears, long-press bottom blooms fresh seed. |
+| **Holo 3D** | `holo-3d/` | Flick to spin 3D/4D holograms (Icosahedron, 4D Tesseract, Torus Knot, Merkaba) with inertia. Tap or top button switches shape; bottom button switches theme & wireframe/shaded mode. |
+| **Orbit Arcade** | `orbit-arcade/` | Drag around the circle to steer the curved neon rim paddle and smash rotating brick rings. Tap to launch/restart; top or bottom button restarts. |
+| **Labyrinth** | `neon-labyrinth/` | Tilt the device (QMI8658 `accel` capability, with touch-drag fallback) to roll the neon marble through rotating concentric gates to the center portal. Bottom button zeros tilt; top button resets/advances level. |
+| **Neon Dice** | `neon-dice/` | Shake or tap to roll D6 (with glowing pips), D20 (with NAT 20/NAT 1 bursts), D4, D8, D10, D12, or D100 in 1×–4× pools with live totals & history. Swipe left/right or top button cycles die type; swipe up/down or bottom button cycles dice count. |
+
+Hold the **top button for 2 seconds** inside any app to exit back to the launcher/face.
+
+## Build & Install
+
+Compile all 6 apps (using a Python venv with `ziglang` or `WASI_SDK`):
+
+```sh
+for app in plasma-globe neon-kaleidoscope holo-3d orbit-arcade neon-labyrinth neon-dice; do
+  ~/gadget-venv/bin/python esp32/components/muse_apps/sdk/build.py "esp32/apps/$app"
+done
+```
+
+Flash firmware with `MUSE_APPS=1` (includes QMI8658 `accel` + `gyro` capabilities), enable **Run apps** in Settings on the device, then install all 6 apps to the on-device launcher over USB:
+
+```sh
+cd esp32
+MUSE_APPS=1 tools/muse/board.sh build s3
+MUSE_APPS=1 tools/muse/board.sh flash s3 /dev/cu.usbmodem1101
+
+for app in plasma-globe neon-kaleidoscope holo-3d orbit-arcade neon-labyrinth neon-dice; do
+  python3 tools/muse/app.py --port /dev/cu.usbmodem1101 --install-file "apps/$app/app.wasm"
+done
+```
