@@ -1,0 +1,3 @@
+{
+  "install": "sed -i '/case \\$- in/,/esac/d' ~/.bashrc 2>/dev/null || true && DEBIAN_FRONTEND=noninteractive sudo apt-get update -qq && DEBIAN_FRONTEND=noninteractive sudo apt-get install -y -qq --no-install-recommends libopus0 libmbedtls-dev libjpeg-dev shellcheck gcc-arm-none-eabi libnewlib-dev && python3 -m pip install -q --no-input -e ./linux pytest -r ./avatar_pixel/requirements.txt 'numpy>=1.26' black==25.1.0 flake8==7.3.0"
+}
