@@ -750,7 +750,11 @@ static void keeper_task(void *arg) {
             setup_done = done;
         }
         if (pending & KEEP_BLE) {
-            app_ble_companion_set(muse_settings_ble_on());
+            bool ble_on = muse_settings_ble_on();
+#if CONFIG_MUSE_BLE_HID
+            ble_on = ble_on || muse_ble_hid_active();
+#endif
+            app_ble_companion_set(ble_on);
         }
         if (pending & KEEP_WIFI) {
             backoff = RETRY_MIN_US;

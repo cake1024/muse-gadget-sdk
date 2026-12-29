@@ -537,6 +537,7 @@ void muse_ble_hid_set_enabled(bool enabled)
         if (s_hooks.refresh_advertising) {
             s_hooks.refresh_advertising();
         }
+        muse_ble_apply();
         ESP_LOGI(TAG, "HID remote enabled");
     } else {
         if (s_release_timer) {
@@ -557,6 +558,7 @@ void muse_ble_hid_set_enabled(bool enabled)
         if (s_hooks.refresh_advertising) {
             s_hooks.refresh_advertising();
         }
+        muse_ble_apply();
         ESP_LOGI(TAG, "HID remote disabled");
     }
 }
@@ -599,6 +601,9 @@ int muse_ble_hid_send_key(uint16_t usage, uint32_t hold_ms)
 
 static int count_bonds(void)
 {
+    if (!s_host_configured) {
+        return 0;
+    }
     ble_addr_t peers[MYNEWT_VAL(BLE_STORE_MAX_BONDS)];
     int bonds = 0;
     if (ble_store_util_bonded_peers(peers, &bonds, MYNEWT_VAL(BLE_STORE_MAX_BONDS)) != 0) {

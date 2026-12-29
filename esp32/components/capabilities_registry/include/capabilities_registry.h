@@ -36,6 +36,7 @@ extern "C" {
 #define CAPABILITY_MAX 16        /* devices on one gadget */
 #define CAPABILITY_FIELDS 8      /* values in one reading */
 #define CAPABILITY_PARAMS 8      /* numbers one action takes */
+#define CAPABILITY_BUSY (-2)     /* call: not now; the app sees ERR_BUSY */
 
 typedef struct {
     const char *name;   /* a-z, 0-9, '_' */
