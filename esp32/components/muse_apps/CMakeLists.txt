@@ -24,7 +24,7 @@ if(CONFIG_MUSE_WASM_APPS)
         "muse_apps_vm.c")      # whole files on the VM: app.run's download
     # The installed apps (store, catalog), the gadget's own files (flash) and
     # the launcher (launcher, icons) beside the API's modules.
-    foreach(module ui text lvgl lvgl_cb lvgl_draw canvas chat files dev store catalog launcher icons flash capabilities)
+    foreach(module ui text lvgl lvgl_cb lvgl_draw canvas chat files dev store catalog launcher icons flash capabilities sync sync_logic)
         if(EXISTS "${CMAKE_CURRENT_LIST_DIR}/muse_apps_${module}.c")
             list(APPEND srcs "muse_apps_${module}.c")
         endif()
@@ -44,7 +44,7 @@ idf_component_register(
     # muse_vstream: muse_video.h includes its header (CONFIG_MUSE_VIDEO).
     # lwip: esp_sntp.h (sys_time leaves SNTP alone when something else started it).
     PRIV_REQUIRES muse muse_vstream capabilities_registry esp_timer esp_hw_support esp_netif esp_partition pthread mbedtls
-                  nvs_flash lwip
+                  nvs_flash lwip esp_http_client
     # Whole, so the modules' imports override the weak stubs.
     WHOLE_ARCHIVE
 )

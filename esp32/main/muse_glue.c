@@ -990,6 +990,10 @@ void muse_glue_start(void) {
     muse_input_set_console_hook(console_line);
 #if CONFIG_MUSE_WASM_APPS
     muse_apps_start(noise_ctrl_send_command_result);
+    muse_apps_set_wifi_check(wifi_mgr_is_connected);
+    if (wifi_mgr_is_connected()) {
+        muse_apps_on_wifi_connected();
+    }
 #endif
 #else
     muse_input_set_console_hook(glue_console_command);

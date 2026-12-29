@@ -202,6 +202,8 @@ bool muse_apps_store_install_bytes(const muse_apps_origin_t *o, const char *id, 
                                    const char *color, uint8_t *bytes, size_t len);
 bool muse_apps_store_remove(const muse_apps_origin_t *o, const char *id);
 bool muse_apps_store_open(const muse_apps_origin_t *o, const char *id);
+/* Queues a wireless app sync on the store task (coalesced if already pending). */
+bool muse_apps_store_sync(const muse_apps_origin_t *o, bool auto_trigger);
 /* The gadget was unpaired: every app goes, before anything else is installed. */
 bool muse_apps_store_forget_all(bool *no_room);
 

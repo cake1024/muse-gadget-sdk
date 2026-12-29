@@ -44,6 +44,7 @@
 #include "muse_app_view.h"
 #include "muse_apps_icons.h"
 #include "muse_apps_priv.h"
+#include "muse_apps_sync.h"
 #include "muse_board.h"
 #include "muse_text.h"
 
@@ -58,6 +59,7 @@
 #define COLOR_TEXT 0xF2F2F7
 #define COLOR_DIM 0x8E8E93
 #define COLOR_CHIP 0x2C2C2E    /* the selected row, Cancel, the Close row's disc */
+#define COLOR_SYNC 0x2A9BB8    /* the Sync Apps row's disc */
 #define COLOR_DANGER 0xE5484D
 
 #if LV_FONT_MONTSERRAT_12
@@ -81,9 +83,9 @@ typedef struct {
 } look_t;
 
 static EXT_RAM_BSS_ATTR muse_apps_entry_t s_apps[MUSE_APPS_MAX];
-static EXT_RAM_BSS_ATTR look_t s_looks[MUSE_APPS_MAX + 1];      /* and the Close row's */
-static EXT_RAM_BSS_ATTR lv_obj_t *s_rows[MUSE_APPS_MAX + 1];
-static int s_count;          /* apps listed; the Close row is row s_count */
+static EXT_RAM_BSS_ATTR look_t s_looks[MUSE_APPS_MAX + 2];      /* Sync Apps + Close rows */
+static EXT_RAM_BSS_ATTR lv_obj_t *s_rows[MUSE_APPS_MAX + 2];
+static int s_count;          /* apps listed; Sync Apps is row s_count, Close is row s_count + 1 */
 static int s_sel;            /* the selected row */
 static bool s_show_sel;      /* highlighted: always without touch, else after a button */
 static view_t s_view;
@@ -92,6 +94,8 @@ static bool s_held;          /* its long press asked to remove: the release does
 static char s_ask_id[MUSE_APPS_ID_MAX];
 static char s_last_id[MUSE_APPS_ID_MAX];   /* the app opened last: selected when the launcher comes back */
 static uint32_t s_note_until;   /* ms; 0: no note */
+static uint32_t s_sync_gen;
+static muse_apps_sync_state_t s_sync_state;
 
 /* Sizes, from the screen (layout()). */
 static struct {
@@ -338,13 +342,16 @@ static void build_rows(void)
         initial[0] = name[0] >= 'a' && name[0] <= 'z' ? (char)(name[0] - 32) : name[0];
         s_rows[i] = add_row(i, name, &s_looks[i], initial);
     }
-    s_looks[s_count] = (look_t){.glyph = NULL, .disc = COLOR_CHIP, .ink = COLOR_DIM};
-    s_rows[s_count] = add_row(s_count, "Close", &s_looks[s_count], LV_SYMBOL_CLOSE);
+    s_looks[s_count] = (look_t){.glyph = NULL, .disc = COLOR_SYNC, .ink = COLOR_TEXT};
+    s_rows[s_count] = add_row(s_count, s_sync_state == MUSE_APPS_SYNC_RUNNING ? "Syncing..." : "Sync Apps",
+                              &s_looks[s_count], LV_SYMBOL_REFRESH);
+    s_looks[s_count + 1] = (look_t){.glyph = NULL, .disc = COLOR_CHIP, .ink = COLOR_DIM};
+    s_rows[s_count + 1] = add_row(s_count + 1, "Close", &s_looks[s_count + 1], LV_SYMBOL_CLOSE);
 }
 
 static void show_selection(void)
 {
-    for (int i = 0; i <= s_count; i++) {
+    for (int i = 0; i <= s_count + 1; i++) {
         if (s_rows[i]) {
             lv_obj_set_style_bg_opa(s_rows[i], s_show_sel && i == s_sel ? LV_OPA_COVER : LV_OPA_TRANSP, 0);
         }
@@ -389,7 +396,8 @@ static void set_hints(void)
         lv_obj_set_style_text_color(s_hint_select, lv_color_hex(COLOR_DANGER), 0);
     } else {
         lv_label_set_text(s_hint_down, kb ? "Esc Close" : LV_SYMBOL_DOWN " Next");
-        lv_label_set_text(s_hint_select, kb ? "Enter Open" : s_sel == s_count ? "Close" : "Open");
+        lv_label_set_text(s_hint_select,
+                          kb ? "Enter Open" : s_sel == s_count + 1 ? "Close" : s_sel == s_count ? "Sync" : "Open");
         lv_obj_set_style_text_color(s_hint_select, lv_color_hex(COLOR_TEXT), 0);
     }
 }
@@ -455,6 +463,7 @@ bool muse_apps_launcher_show(void)
     s_held = false;
     s_note_until = 0;
     s_ask_id[0] = '\0';
+    s_sync_gen = muse_apps_sync_status(&s_sync_state, NULL, 0);
     muse_app_view_lock();
     lv_obj_t *root = muse_app_view_root();
     if (root) {
@@ -567,7 +576,8 @@ static int find(const char *id)
 
 static void select_row(int row)
 {
-    s_sel = row < 0 ? s_count : row > s_count ? 0 : row;
+    int last = s_count + 1;
+    s_sel = row < 0 ? last : row > last ? 0 : row;
     s_show_sel = true;
     show_selection();
     set_hints();
@@ -575,7 +585,15 @@ static void select_row(int row)
 
 static void open_row(int row)
 {
-    if (row >= s_count) {
+    if (row == s_count) {
+        if (muse_apps_store_sync(&s_origin, false)) {
+            note_locked("Syncing...");
+        } else {
+            note_locked("Busy: try again");
+        }
+        return;
+    }
+    if (row > s_count) {
         muse_apps_launcher_close();
         return;
     }
@@ -729,22 +747,45 @@ void muse_apps_launcher_frame(uint32_t now_ms)
 {
     static EXT_RAM_BSS_ATTR muse_apps_entry_t now[MUSE_APPS_MAX];
     int n = muse_apps_store_list(now, MUSE_APPS_MAX);
+    muse_apps_sync_state_t st = s_sync_state;
+    char sync_msg[80] = "";
+    uint32_t sync_gen = muse_apps_sync_status(&st, sync_msg, sizeof(sync_msg));
+    bool sync_changed = sync_gen != s_sync_gen;
+    bool state_changed = sync_changed && st != s_sync_state;
+    if (sync_changed) {
+        s_sync_gen = sync_gen;
+        s_sync_state = st;
+    }
+
     muse_app_view_lock();
-    if (s_screen && (n != s_count || memcmp(now, s_apps, sizeof(now[0]) * (size_t)n))) {
+    bool list_changed = s_screen && (n != s_count || memcmp(now, s_apps, sizeof(now[0]) * (size_t)n));
+    if (s_screen && (list_changed || state_changed)) {
         char sel_id[MUSE_APPS_ID_MAX] = "";
         if (s_sel < s_count) {
             snprintf(sel_id, sizeof(sel_id), "%s", s_apps[s_sel].id);
         }
-        memcpy(s_apps, now, sizeof(now[0]) * (size_t)n);
-        s_count = n;
+        int prev_special = s_sel >= s_count ? s_sel - s_count : -1;
+        if (list_changed) {
+            memcpy(s_apps, now, sizeof(now[0]) * (size_t)n);
+            s_count = n;
+        }
         build_rows();
         int i = find(sel_id);
-        s_sel = i >= 0 ? i : (s_sel > s_count ? s_count : s_sel);
+        if (i >= 0) {
+            s_sel = i;
+        } else if (prev_special >= 0) {
+            s_sel = s_count + (prev_special > 1 ? 1 : prev_special);
+        } else if (s_sel > s_count + 1) {
+            s_sel = s_count + 1;
+        }
         if (s_ask_id[0] && find(s_ask_id) < 0) {
             answer(false);   /* removed meanwhile */
         }
         show_selection();
         set_hints();
+    }
+    if (s_screen && sync_changed && sync_msg[0]) {
+        note_locked(sync_msg);
     }
     if (s_note && s_note_until && (int32_t)(s_note_until - now_ms) <= 0) {
         s_note_until = 0;

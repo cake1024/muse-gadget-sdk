@@ -42,6 +42,7 @@
 #include "muse_app_view.h"
 #include "muse_apps_flash.h"
 #include "muse_apps_priv.h"
+#include "muse_apps_sync.h"
 #include "muse_apps_wamr_mem.h"
 #include "muse_board.h"
 #include "capabilities_registry.h"
@@ -2402,6 +2403,39 @@ bool muse_apps_console(const char *line)
         console_reply(muse_apps_store_list_result());
         return true;
     }
+    if (!strcmp(line, "app.sync")) {
+        if (!muse_apps_store_sync(&console, false)) {
+            console_say("{\"ok\":false,\"error\":{\"code\":\"busy\"}}");
+        }
+        return true;
+    }
+    if (!strncmp(line, "app.sync.url=", 13)) {
+        const char *url = line + 13;
+        if (!muse_apps_sync_set_url(url)) {
+            console_say("{\"ok\":false,\"error\":{\"code\":\"bad_url\",\"message\":\"URL too long or NVS write failed\"}}");
+        } else {
+            console_say("{\"ok\":true}");
+        }
+        return true;
+    }
+    if (!strcmp(line, "app.sync.url")) {
+        char url[MUSE_APPS_SYNC_URL_MAX] = "";
+        muse_apps_sync_get_url(url, sizeof(url));
+        cJSON *res = cJSON_CreateObject();
+        cJSON_AddBoolToObject(res, "ok", true);
+        cJSON_AddStringToObject(cJSON_AddObjectToObject(res, "payload"), "url", url);
+        console_reply(res);
+        return true;
+    }
+    if (!strncmp(line, "app.sync.token=", 15)) {
+        const char *tok = line + 15;
+        if (!muse_apps_sync_set_token(tok)) {
+            console_say("{\"ok\":false,\"error\":{\"code\":\"bad_token\",\"message\":\"token too long or NVS write failed\"}}");
+        } else {
+            console_say("{\"ok\":true}");
+        }
+        return true;
+    }
     if (!strncmp(line, "files.upload=", 13)) {   /* "files.upload=NAME": the upload, as a file on the gadget */
         const char *name = line + 13 + (line[13] == '/');
         if (!s_stage || !muse_apps_flash_name_ok(name)) {
@@ -2633,4 +2667,14 @@ void muse_apps_advertise(cJSON *commands)
                 "Use device.guide for this gadget's runtime capabilities.",
                 one_param("part", "number", "Required integer 0 to parts - 1; request 0 first to learn parts."),
                 one_param("file", "string", "lvgl.capabilities.json: LVGL's API (wasm.lvgl) instead."), 0);
+}
+
+void muse_apps_set_wifi_check(bool (*is_connected)(void))
+{
+    muse_apps_sync_set_wifi_check(is_connected);
+}
+
+void muse_apps_on_wifi_connected(void)
+{
+    muse_apps_sync_on_wifi_connected();
 }

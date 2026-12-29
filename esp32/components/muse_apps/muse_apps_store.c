@@ -53,6 +53,7 @@
 #include "muse_apps_flash.h"
 #include "nvs.h"
 #include "muse_apps_priv.h"
+#include "muse_apps_sync.h"
 #if CONFIG_MUSE_AVATAR_SYNC
 #include "muse_avatar.h"
 #endif
@@ -63,7 +64,7 @@ static const char *TAG = "muse_apps_store";
 #define ROOT "/apps"
 #define APP_MAX_BYTES (256 * 1024)
 #define FETCH_TIMEOUT_MS 30000
-#define TASK_STACK_BYTES 8192
+#define TASK_STACK_BYTES 10240
 // A flash write turns the caches off unless code and read-only data run from
 // PSRAM (XIP), and with them off a stack in PSRAM can't be reached.
 #if CONFIG_SPIRAM_FETCH_INSTRUCTIONS && CONFIG_SPIRAM_RODATA
@@ -82,7 +83,7 @@ static const char *TAG = "muse_apps_store";
 #define READER_STACK_BYTES 4096
 #define READER_QUEUE_LEN 4
 
-typedef enum { ST_INSTALL, ST_REMOVE, ST_OPEN, ST_FORGET, ST_FILE_PUT, ST_FILE_REMOVE, ST_FILE_LIST } st_kind_t;
+typedef enum { ST_INSTALL, ST_REMOVE, ST_OPEN, ST_FORGET, ST_SYNC, ST_FILE_PUT, ST_FILE_REMOVE, ST_FILE_LIST } st_kind_t;
 
 typedef struct {
     st_kind_t kind;
@@ -95,6 +96,7 @@ typedef struct {
     char file[MUSE_APPS_FLASH_NAME_MAX];  // ST_FILE_*: the file's name in the partition
     uint8_t *bytes;  // ST_INSTALL, ST_FILE_PUT from the console's upload: no download; owned by the request
     size_t len;
+    bool auto_sync;  // ST_SYNC: triggered automatically on Wi-Fi link-up
     uint32_t epoch;  // s_epoch when it was asked
 } st_req_t;
 
@@ -108,6 +110,7 @@ static atomic_bool s_forget;  // unpaired: remove everything before anything els
 static atomic_uint s_epoch;   // moves at each unpairing: what was asked before it isn't done
 static atomic_bool s_ready;   // the last run's unpairing, if any, is wiped: files may be read
 static atomic_bool s_unwiped; // an unpairing's files aren't all gone yet: none are read
+static atomic_bool s_sync_queued; // coalesces duplicate ST_SYNC requests
 
 // Copies the catalog for other tasks, after each change.
 static void publish(void) {
@@ -552,6 +555,9 @@ static void store_task(void *arg) {
         forget_if_asked();
         if (r.kind != ST_FORGET && r.epoch != atomic_load(&s_epoch)) {
             // Asked before the gadget was unpaired: not for its next owner.
+            if (r.kind == ST_SYNC) {
+                atomic_store(&s_sync_queued, false);
+            }
             if (r.kind == ST_OPEN) {
                 muse_apps_open_failed(&r.o, "unpaired", "the gadget was unpaired");
             } else {
@@ -565,6 +571,12 @@ static void store_task(void *arg) {
         case ST_REMOVE: remove_app(&r); break;
         case ST_OPEN: open_app(&r); break;
         case ST_FORGET: break;
+        case ST_SYNC: {
+            cJSON *res = muse_apps_sync_execute(r.auto_sync, free_bytes, publish);
+            atomic_store(&s_sync_queued, false);
+            muse_apps_reply(&r.o, res);
+            break;
+        }
         case ST_FILE_PUT:
             if (!no_files(&r)) file_put(&r);
             free(r.bytes);
@@ -672,6 +684,19 @@ bool muse_apps_store_open(const muse_apps_origin_t *o, const char *id) {
     if (strlen(id) >= sizeof(r.id)) return false;
     snprintf(r.id, sizeof(r.id), "%s", id);
     return post(&r);
+}
+
+bool muse_apps_store_sync(const muse_apps_origin_t *o, bool auto_trigger) {
+    if (!s_q) return false;
+    if (atomic_exchange(&s_sync_queued, true)) {
+        return true;   // already queued or running
+    }
+    st_req_t r = {.kind = ST_SYNC, .o = *o, .auto_sync = auto_trigger};
+    if (!post(&r)) {
+        atomic_store(&s_sync_queued, false);
+        return false;
+    }
+    return true;
 }
 
 bool muse_apps_store_file_put(const muse_apps_origin_t *o, const char *path, const char *name, const char *sha256) {

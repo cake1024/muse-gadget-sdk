@@ -96,6 +96,13 @@ bool muse_apps_forget_all(bool *no_room);
  * app doesn't carry on with the next VM. */
 void muse_apps_vm_changed(void);
 
+/* Wireless app sync Wi-Fi hooks (CONFIG_MUSE_WASM_APPS): register
+ * wifi_mgr_is_connected() at boot and call muse_apps_on_wifi_connected() from
+ * wifi_mgr_on_link_up() to trigger a one-time non-blocking sync after Wi-Fi
+ * connects. */
+void muse_apps_set_wifi_check(bool (*is_connected)(void));
+void muse_apps_on_wifi_connected(void);
+
 #ifdef __cplusplus
 }
 #endif

@@ -5178,6 +5178,9 @@ static bool recover_cut_resetup(bool *rolled_back) {
 #if CONFIG_MUSE_ENABLED
 static void heartbeat_wake(void) {
     if (s_muse_joined) xSemaphoreGive(s_muse_joined);
+#if CONFIG_MUSE_WASM_APPS
+    muse_apps_on_wifi_connected();
+#endif
 }
 #else
 static SemaphoreHandle_t s_heartbeat_wake;   // Link's pause

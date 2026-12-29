@@ -51,6 +51,25 @@ menu "Muse apps"
             Apps stay off until the person turns on Run apps in Settings (or
             the menu): only then is Muse offered the app commands.
 
+    config MUSE_APPS_SYNC_URL
+        string "Wireless app sync manifest URL"
+        depends on MUSE_WASM_APPS
+        default ""
+        help
+            Default HTTPS URL for the Muse Apps Portal /api/sync manifest
+            (for example, https://muse-apps-portal.<account>.workers.dev/api/sync).
+            Can be overridden at runtime via the serial console command
+            app.sync.url=<url>, stored in NVS (namespace muse_apps).
+
+    config MUSE_APPS_SYNC_TOKEN
+        string "Wireless app sync device token"
+        depends on MUSE_WASM_APPS
+        default ""
+        help
+            Default read-only DEVICE_TOKEN sent as Authorization: Bearer
+            when fetching /api/sync and /api/apps/<id>.wasm. Can be overridden
+            at runtime via app.sync.token=<token>, stored in NVS.
+
     # The rule in idf_component.yml that pulls in WAMR reads this. Unlike
     # MUSE_WASM_APPS, it's defined on every target, which the component
     # manager needs (a rule naming an undefined option fails the build).
