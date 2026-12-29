@@ -36,6 +36,9 @@
 #include "freertos/task.h"
 #include "sdkconfig.h"
 #include "muse_ble_gate.h"
+#if CONFIG_MUSE_BLE_HID
+#include "muse_ble_hid.h"
+#endif
 #include "muse_chat.h"
 #include "muse_link.h"
 #include "muse_mem.h"
@@ -688,6 +691,9 @@ int muse_ble_gap_event(struct ble_gap_event *ev)
             struct ble_sm_io io = { .action = BLE_SM_IOACT_DISP, .passkey = 100000 + r % 900000 };
             s_passkey = io.passkey;
             muse_state_poke();
+#if CONFIG_MUSE_BLE_HID
+            muse_ble_hid_on_passkey(s_passkey);
+#endif
             ESP_LOGI(TAG, "pairing: showing passkey");
             ble_sm_inject_io(ev->passkey.conn_handle, &io);
         }
@@ -720,7 +726,11 @@ void muse_ble_apply(void)
 {
     if (!muse_settings_ble_on()) {
         s_window_until_us = 0;   /* Phone setup off, whatever turned it off (Settings, the keeper): the window closes */
-        if (s_conn != BLE_HS_CONN_HANDLE_NONE && s_secure) {
+        if (s_conn != BLE_HS_CONN_HANDLE_NONE && s_secure
+#if CONFIG_MUSE_BLE_HID
+            && !muse_ble_hid_active()
+#endif
+        ) {
             /* Drop a phone-setup session; the Muse app's unencrypted setup link stays. */
             ble_gap_terminate(s_conn, BLE_ERR_REM_USER_CONN_TERM);
         }

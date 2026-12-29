@@ -88,5 +88,10 @@ endfunction()
         self.assertNotIn('muse_chat_session.cpp', sources)
         self.assertNotIn('muse_options_json.c', sources)
 
+    def test_ble_hid_source_is_built_only_with_its_option(self):
+        for enabled in (False, True):
+            with self.subTest(enabled=enabled):
+                sources = self.sources(CONFIG_MUSE_ENABLED=True, CONFIG_MUSE_BLE_HID=enabled)
+                self.assertEqual('muse_ble_hid.c' in sources, enabled)
     def test_plain_link_does_not_link_option_support(self):
         self.assertEqual(self.sources(), [])

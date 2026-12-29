@@ -123,7 +123,7 @@ static bool s_bench_pause_co_ready;
 // paced one (the companion's, set up), at s_adv_paced_fast.
 static adv_pace_t s_adv_pace;
 static bool s_adv_paced, s_adv_paced_fast;
-#if CONFIG_MUSE_GADGET_BLE_AUDIO
+#if CONFIG_MUSE_GADGET_BLE_AUDIO || CONFIG_MUSE_BLE_HID
 static struct ble_npl_callout s_adv_pace_co;
 static bool s_adv_pace_co_ready, s_adv_pace_logged_fast;
 #endif
@@ -1226,10 +1226,11 @@ static int gap_event_cb(struct ble_gap_event *event, void *arg) {
 
 // The companion whose UUID wants advertising now, if any.
 static const ble_companion_t *advertised_companion(void) {
-#if CONFIG_MUSE_GADGET_BLE_AUDIO   // only the musegadgets companion (mg_glue.c) has its own UUID
+#if CONFIG_MUSE_GADGET_BLE_AUDIO || CONFIG_MUSE_BLE_HID
     for (int i = 0; i < s_ncompanions; i++) {
         const ble_companion_t *c = &s_companions[i];
-        if (c->adv_uuid128 && c->wants_advertising && c->wants_advertising()) return c;
+        bool has_uuid = c->adv_uuid128 != NULL || (c->adv_uuid16 && c->adv_uuid16() != 0);
+        if (has_uuid && c->wants_advertising && c->wants_advertising()) return c;
     }
 #endif
     return NULL;
@@ -1307,12 +1308,14 @@ static void start_advertising(void) {
 
     struct ble_hs_adv_fields adv = {0};
     adv.flags = BLE_HS_ADV_F_DISC_GEN | BLE_HS_ADV_F_BREDR_UNSUP;
-    adv.num_uuids128 = 1;
-    adv.uuids128_is_complete = 1;
     if (show_other) {
-        other_uuid.u.type = BLE_UUID_TYPE_128;
-        memcpy(other_uuid.value, other->adv_uuid128, sizeof(other_uuid.value));
-        adv.uuids128 = &other_uuid;
+        if (other->adv_uuid128) {
+            other_uuid.u.type = BLE_UUID_TYPE_128;
+            memcpy(other_uuid.value, other->adv_uuid128, sizeof(other_uuid.value));
+            adv.uuids128 = &other_uuid;
+            adv.num_uuids128 = 1;
+            adv.uuids128_is_complete = 1;
+        }
         static ble_uuid16_t other_uuid16;
         uint16_t u16 = other->adv_uuid16 ? other->adv_uuid16() : 0;
         uint16_t appearance = other->adv_appearance ? other->adv_appearance() : 0;
@@ -1320,7 +1323,7 @@ static void start_advertising(void) {
             other_uuid16 = (ble_uuid16_t)BLE_UUID16_INIT(u16);
             adv.uuids16 = &other_uuid16;
             adv.num_uuids16 = 1;
-            adv.uuids16_is_complete = 0;
+            adv.uuids16_is_complete = other->adv_uuid128 ? 0 : 1;
         }
         if (appearance) {
             adv.appearance = appearance;
@@ -1341,6 +1344,8 @@ static void start_advertising(void) {
         }
     } else {
         s_adv_paced = false;
+        adv.num_uuids128 = 1;
+        adv.uuids128_is_complete = 1;
         adv.uuids128 = (ble_uuid128_t *)&SVC_UUID;
         adv.mfg_data = mfg_data;
         adv.mfg_data_len = sizeof(mfg_data);
@@ -1482,7 +1487,7 @@ bool ble_server_muse_gatt_refused(void) {
     return s_safe_identity && s_safe_public;
 }
 
-#if CONFIG_MUSE_GADGET_BLE_AUDIO
+#if CONFIG_MUSE_GADGET_BLE_AUDIO || CONFIG_MUSE_BLE_HID
 // On the NimBLE host task: the fast window started or ended. A running
 // paced advertisement restarts at the interval due now; at the end, the
 // slow set (logged).
@@ -1507,10 +1512,10 @@ static void adv_pace_event(struct ble_npl_event *ev) {
 
 // A fast window for 30 s from now (boot, a disconnect, a talk press
 // with no app connected), re-armed by each trigger. Any task: the host task
-// applies it. Without BLE gadget audio nothing is paced (no companion has a
-// UUID of its own): no window, no log.
+// applies it. Without BLE gadget audio or HID nothing is paced (no companion
+// has a UUID of its own): no window, no log.
 static void adv_pace_fast_now(const char *why) {
-#if CONFIG_MUSE_GADGET_BLE_AUDIO
+#if CONFIG_MUSE_GADGET_BLE_AUDIO || CONFIG_MUSE_BLE_HID
     if (!s_started || s_shutting_down) return;
     if (!s_adv_pace_co_ready) {
         ble_npl_callout_init(&s_adv_pace_co, nimble_port_get_dflt_eventq(), adv_pace_event, NULL);

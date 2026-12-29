@@ -1142,4 +1142,14 @@ endif
             about half a second at 2 Mb/s, enough for a keyframe and the
             frames behind it.
 
+    config MUSE_BLE_HID
+        bool "Bluetooth LE HID remote for apps (camera shutter and media keys)"
+        depends on MUSE_ENABLED && CAPABILITIES_REGISTRY && !MUSE_GADGET_BLE_AUDIO && !MUSE_GADGET_BLE_HID
+        default y
+        help
+            Adds a Consumer Control HID over GATT service (0x1812) beside Muse's
+            BLE setup service and exposes it to WebAssembly apps as the "ble_hid"
+            capability. Hidden and unadvertised until an app opens or enables it,
+            so normal Muse phone setup and pairing are unchanged.
+
 endmenu
