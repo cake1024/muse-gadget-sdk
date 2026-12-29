@@ -62,6 +62,9 @@
 #if CONFIG_CAPABILITIES_REGISTRY
 #include "board_capabilities.h"
 #endif
+#if CONFIG_MUSE_BLE_HID
+#include "muse_ble_hid.h"
+#endif
 #include "token_fp.h"
 #include "stack_monitor.h"
 #include "wifi_known.h"
@@ -1060,6 +1063,24 @@ void muse_glue_start(void) {
         .on_gap_event = muse_ble_gap_event,
     };
     ble_server_set_companion(&companion);
+#if CONFIG_MUSE_BLE_HID
+    const muse_ble_hid_hooks_t hid_hooks = {
+        .refresh_advertising = ble_server_refresh_advertising,
+        .adv_fast = ble_server_adv_fast,
+        .disconnect_client = ble_server_disconnect_client,
+        .forget_bonds = ble_server_forget_bonds,
+    };
+    muse_ble_hid_set_hooks(&hid_hooks);
+    ble_companion_t hid_companion = {
+        .svcs = muse_ble_hid_services(),
+        .configure_host = muse_ble_hid_configure_host,
+        .on_gap_event = muse_ble_hid_gap_event,
+        .wants_advertising = muse_ble_hid_wants_advertising,
+        .adv_uuid16 = muse_ble_hid_adv_uuid16,
+        .adv_appearance = muse_ble_hid_adv_appearance,
+    };
+    ble_server_set_companion(&hid_companion);
+#endif
     // Pinned to the UI core, so the display's SPI interrupt, set up in it,
     // lands beside the task that sends to the display (muse_lcd_bands.h).
     if (muse_task_slot_run(&s_boot_slot, boot_task, "muse_boot", 8192, NULL, 5, NULL, MUSE_UI_CORE) != pdPASS

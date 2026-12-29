@@ -51,3 +51,10 @@ CONFIG_LV_DRAW_SW_SUPPORT_RGB888=y
 # The installed apps' filesystem keeps its buffers in PSRAM: internal RAM is
 # what audio's DMA and TLS need.
 CONFIG_LITTLEFS_MALLOC_STRATEGY_SPIRAM=y
+
+# BLE HID remote (CONFIG_MUSE_BLE_HID): give NimBLE's host task room for
+# iOS/Android pairing and bonding (4 KB overflowed on iOS), and room for
+# multiple bonded phones' subscriptions.
+CONFIG_BT_NIMBLE_MAX_BONDS=4
+CONFIG_BT_NIMBLE_HOST_TASK_STACK_SIZE=6144
+CONFIG_BT_NIMBLE_MAX_CCCDS=24

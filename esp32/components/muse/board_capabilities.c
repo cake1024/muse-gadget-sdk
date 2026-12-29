@@ -195,6 +195,10 @@ void board_capabilities_capacitive_sample(unsigned owner, bool held, uint32_t po
     last_us = now_us;
 }
 
+#if CONFIG_MUSE_BLE_HID
+#include "muse_ble_hid.h"
+#endif
+
 void board_capabilities_init(void)
 {
     if (muse_board && muse_board->read_power) {
@@ -203,4 +207,7 @@ void board_capabilities_init(void)
     if (muse_board && muse_board->audio_init) {   /* a speaker codec (a board with mic_init has none) */
         capabilities_registry_register(&s_speaker);
     }
+#if CONFIG_MUSE_BLE_HID
+    muse_ble_hid_register_capability();
+#endif
 }
